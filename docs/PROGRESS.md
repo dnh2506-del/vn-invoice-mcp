@@ -3,9 +3,9 @@
 > Always read `AGENTS.md`, `docs/PROGRESS.md`, and `docs/DECISIONS.md` at the start of every session.
 
 ## Current Status
-- **Active Milestone:** `M1` completed; ready for `M2` (Safe XML loader, parser, fieldmap, vendor detection, structural signature checks, and synthetic XML fixtures) once confirmed to proceed.
-- **Last Completed Milestone:** `M1` (`core/` + `models/` frozen Pydantic v2 models, 95.30% branch coverage).
-- **Next Action:** Begin `M2`: implement `src/vn_invoice_mcp/einvoice/` (`loader.py`, `xml_safe.py`, `fieldmap.py`, `parser.py`, `signature.py`, `vendors.py`) and generate the synthetic multi-vendor XML fixtures (`Viettel SInvoice`, `VNPT`, `MISA meInvoice`, `PBan 2.1.0 + XMLDSig`, `PBan 2.1.1 + XAdES`, `KTPVDC`, 10/13-digit `99...` MST & 12-digit CCCD, original/adjustment/replacement) plus XML attack fixtures.
+- **Active Milestone:** `M2` completed; ready for `M3` (Auditor A001–A020 + audit reports `xlsx`/`json`/`md`/`csv`) once confirmed to proceed.
+- **Last Completed Milestone:** `M2` (`einvoice/` safe XML loader, hardened XML parser, candidate-path fieldmap, vendor heuristics, 2-layer XMLDSig/XAdES signature inspection, and 44 synthetic valid/defect/attack XML fixtures; 97.05% branch coverage).
+- **Next Action:** Begin `M3`: implement `src/vn_invoice_mcp/audit/` (pure rule functions `A001`–`A020`, runner, mutation-injection tests covering 100% of rules, golden snapshots, and audit reports in `xlsx`/`json`/`md`/`csv` with `safe_cell()` formula-injection protection).
 
 ---
 
@@ -15,7 +15,7 @@
 |---|-----------|--------|---------------|
 | M0 | Repo scaffold, CI, lint/type, `AGENTS.md`/`PROGRESS.md`/`DECISIONS.md`; Section 15 decisions recorded | `DONE` | CI config ready; `ruff`, `mypy --strict`, `pytest` green; Section 15 decisions `D008`–`D013` logged |
 | M1 | `core/`: money, text (incl. `đ`), numwords_vi, dates, ids; Pydantic v2 frozen models | `DONE` | 459 tests passed (unit + Hypothesis 500-example property + AST zero-float); 95.30% branch coverage |
-| M2 | Safe XML loader + tolerant parser + fieldmap + vendor heuristics + structural signature checks + synthetic XML fixtures | `PENDING` | 100% fixture parse; attack fixtures blocked; unknown tags handled safely |
+| M2 | Safe XML loader + tolerant parser + fieldmap + vendor heuristics + structural signature checks + synthetic XML fixtures | `DONE` | 596 tests passed (15 valid/16 invoices parsed 100%, 16 attack + 13 defect fixtures + ZIP bomb/zip-slip blocked, 2-layer XMLDSig/XAdES verified, AST zero-float covers `einvoice/`); 97.05% branch coverage |
 | M3 | Auditor A001–A020 + audit reports (`xlsx`/`json`/`md`/`csv`) | `PENDING` | Mutation-injection 100% rule coverage; golden snapshots green |
 | M4 | Excel/CSV sources + YAML profiles + `profile inspect` + header/merged-cell/uncalculated-formula handling | `PENDING` | Reads all 4 Excel role fixtures; `S001` & `S004` warnings verified |
 | M5 | 3-tier reconciliation engine: extractors, blocking, scoring, gates, global assignment, group & replacement/adjustment logic | `PENDING` | Permutation-invariant; never GREEN on money mismatch; perf target met |
@@ -43,3 +43,12 @@ All M1 checks executed in `.venv` (Python 3.15.2, Windows) passed:
 - `.\.venv\Scripts\ruff.exe format --check .` -> `38 files already formatted` (exit 0)
 - `.\.venv\Scripts\mypy.exe --strict src` -> `Success: no issues found in 20 source files` (exit 0)
 - `.\.venv\Scripts\pytest.exe --cov=vn_invoice_mcp.core --cov=vn_invoice_mcp.models --cov-report=term-missing --cov-fail-under=90` -> `459 passed` in `3.57s` (`95.30%` branch coverage, `--disable-socket` active, zero `float` in `core/` and `models/` verified by AST test)
+
+### M2 Verification (2026-12-18 — Safe XML Loader, Parser, Fieldmap, Vendors & 2-Layer Signatures)
+All M2 checks executed in `.venv` (Python 3.15.2, Windows) passed:
+- `.\.venv\Scripts\ruff.exe check .` -> `All checks passed!` (exit 0)
+- `.\.venv\Scripts\ruff.exe format --check .` -> `51 files already formatted` (exit 0)
+- `.\.venv\Scripts\mypy.exe --strict src` -> `Success: no issues found in 26 source files` (exit 0)
+- `.\.venv\Scripts\pytest.exe --cov=vn_invoice_mcp.einvoice --cov-report=term-missing --cov-fail-under=90` -> `596 passed` in `6.28s` (`97.05%` branch coverage on `einvoice/`, `--disable-socket` active, AST zero-float check expanded to `core/` + `models/` + `einvoice/`)
+- `.\.venv\Scripts\python.exe scripts\check_sensitive_data.py` -> `60 files checked`, exit 0 (all 44 synthetic XML fixtures use `99...` MST / synthetic IDs)
+- `.\.venv\Scripts\vninv.exe --version` -> `vn-invoice-mcp 0.1.0` (exit 0)

@@ -130,6 +130,46 @@ MESSAGE_REGISTRY: dict[str, MessageSpec] = {
         fix_hint_en="Verify the day_first setting or normalize source dates to YYYY-MM-DD.",
     ),
     # ------------------------------------------------------------------
+    # Loader / signature crypto layer codes (L001, C001 - C003)
+    # ------------------------------------------------------------------
+    "L001_SKIPPED_NON_XML": MessageSpec(
+        code="L001_SKIPPED_NON_XML",
+        default_severity=Severity.INFO,
+        vi="Đã bỏ qua các file không phải XML (html/pdf đi kèm hoặc định dạng khác).",
+        en="Skipped files that are not XML (companion html/pdf or other formats).",
+    ),
+    "C001_CRYPTO_EXTRA_MISSING": MessageSpec(
+        code="C001_CRYPTO_EXTRA_MISSING",
+        default_severity=Severity.WARN,
+        vi="Chưa cài extra [crypto] (signxml/cryptography); bỏ qua xác minh mật mã chữ ký số.",
+        en="The [crypto] extra (signxml/cryptography) is not installed; "
+        "cryptographic signature verification was skipped.",
+        fix_hint_vi='Cài đặt bằng: pip install "vn-invoice-mcp[crypto]".',
+        fix_hint_en='Install with: pip install "vn-invoice-mcp[crypto]".',
+    ),
+    "C002_SIGNATURE_CRYPTO_FAILED": MessageSpec(
+        code="C002_SIGNATURE_CRYPTO_FAILED",
+        default_severity=Severity.ERROR,
+        vi="Xác minh mật mã chữ ký số thất bại (dữ liệu bị sửa hoặc chữ ký/chứng thư sai).",
+        en="Cryptographic signature verification failed "
+        "(payload tampered or signature/certificate invalid).",
+        fix_hint_vi="Lấy lại file XML gốc chưa chỉnh sửa từ nhà cung cấp hóa đơn.",
+        fix_hint_en="Obtain the original unmodified XML from the e-invoice provider.",
+    ),
+    "C003_SIGNATURE_CRYPTO_OK": MessageSpec(
+        code="C003_SIGNATURE_CRYPTO_OK",
+        default_severity=Severity.INFO,
+        vi=(
+            "Chữ ký khớp mật mã với chứng thư nhúng. Không kiểm tra chuỗi tin cậy, "
+            "thu hồi (CRL/OCSP) hay thời điểm hiệu lực chứng thư; không phải kết luận pháp lý."
+        ),
+        en=(
+            "Signature cryptographically matches the embedded certificate. Trust chain, "
+            "revocation (CRL/OCSP) and certificate validity period were NOT checked; "
+            "this is not a legal validity conclusion."
+        ),
+    ),
+    # ------------------------------------------------------------------
     # Spreadsheet / Source codes (S001 - S004)
     # ------------------------------------------------------------------
     "S001_UNCALCULATED_FORMULA": MessageSpec(
