@@ -1,0 +1,33 @@
+"""AST security/invariant test verifying ZERO `float` usage in `core/` and `models/`."""
+
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+import pytest
+
+SRC_ROOT = Path(__file__).resolve().parents[2] / "src" / "vn_invoice_mcp"
+MONEY_SENSITIVE_DIRS = (SRC_ROOT / "core", SRC_ROOT / "models")
+
+
+@pytest.mark.security
+def test_no_float_in_core_and_models_ast() -> None:
+    """Ensure core/ and models/ contain zero float literals, names, or calls."""
+    py_files = [
+        path for directory in MONEY_SENSITIVE_DIRS for path in sorted(directory.rglob("*.py"))
+    ]
+    assert py_files, "Expected Python modules in core/ and models/"
+
+    violations: list[str] = []
+    for path in py_files:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, float):
+                violations.append(f"{path.name}:{node.lineno}: float literal {node.value!r}")
+            elif isinstance(node, ast.Name) and node.id == "float":
+                violations.append(f"{path.name}:{node.lineno}: reference to float")
+            elif isinstance(node, ast.Attribute) and node.attr == "float":
+                violations.append(f"{path.name}:{node.lineno}: attribute float")
+
+    assert not violations, "Forbidden float usage detected:\n" + "\n".join(violations)

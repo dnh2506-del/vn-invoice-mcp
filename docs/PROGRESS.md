@@ -3,9 +3,9 @@
 > Always read `AGENTS.md`, `docs/PROGRESS.md`, and `docs/DECISIONS.md` at the start of every session.
 
 ## Current Status
-- **Active Milestone:** `M1` (`core/`: money, text, numwords_vi, dates, ids, errors + `models/`: frozen Pydantic v2 models).
-- **Last Completed Milestone:** `M0` (Repo scaffold, CI, lint/type/test, governance docs, and Section 15 decisions `D008`–`D013` recorded).
-- **Next Action:** Complete `M1`, verify `ruff`, `mypy --strict`, `pytest` (including Hypothesis & coverage >= 90%), update `PROGRESS.md`, commit `M1`, and report before starting `M2`.
+- **Active Milestone:** `M1` completed; ready for `M2` (Safe XML loader, parser, fieldmap, vendor detection, structural signature checks, and synthetic XML fixtures) once confirmed to proceed.
+- **Last Completed Milestone:** `M1` (`core/` + `models/` frozen Pydantic v2 models, 95.30% branch coverage).
+- **Next Action:** Begin `M2`: implement `src/vn_invoice_mcp/einvoice/` (`loader.py`, `xml_safe.py`, `fieldmap.py`, `parser.py`, `signature.py`, `vendors.py`) and generate the synthetic multi-vendor XML fixtures (`Viettel SInvoice`, `VNPT`, `MISA meInvoice`, `PBan 2.1.0 + XMLDSig`, `PBan 2.1.1 + XAdES`, `KTPVDC`, 10/13-digit `99...` MST & 12-digit CCCD, original/adjustment/replacement) plus XML attack fixtures.
 
 ---
 
@@ -14,7 +14,7 @@
 | # | Milestone | Status | Exit Criteria |
 |---|-----------|--------|---------------|
 | M0 | Repo scaffold, CI, lint/type, `AGENTS.md`/`PROGRESS.md`/`DECISIONS.md`; Section 15 decisions recorded | `DONE` | CI config ready; `ruff`, `mypy --strict`, `pytest` green; Section 15 decisions `D008`–`D013` logged |
-| M1 | `core/`: money, text (incl. `đ`), numwords_vi, dates, ids; Pydantic v2 frozen models | `IN_PROGRESS` | Unit + hypothesis property tests green; coverage >= 90%; zero `float` in `core/`/`models/` |
+| M1 | `core/`: money, text (incl. `đ`), numwords_vi, dates, ids; Pydantic v2 frozen models | `DONE` | 459 tests passed (unit + Hypothesis 500-example property + AST zero-float); 95.30% branch coverage |
 | M2 | Safe XML loader + tolerant parser + fieldmap + vendor heuristics + structural signature checks + synthetic XML fixtures | `PENDING` | 100% fixture parse; attack fixtures blocked; unknown tags handled safely |
 | M3 | Auditor A001–A020 + audit reports (`xlsx`/`json`/`md`/`csv`) | `PENDING` | Mutation-injection 100% rule coverage; golden snapshots green |
 | M4 | Excel/CSV sources + YAML profiles + `profile inspect` + header/merged-cell/uncalculated-formula handling | `PENDING` | Reads all 4 Excel role fixtures; `S001` & `S004` warnings verified |
@@ -36,3 +36,10 @@ All M0 checks executed in `.venv` (Python 3.15.2, Windows) passed:
 - `.\.venv\Scripts\mypy.exe --strict src` -> `Success: no issues found in 10 source files` (exit 0)
 - `.\.venv\Scripts\pytest.exe` -> `5 passed` in `0.80s` with `--disable-socket` (exit 0)
 - `.\.venv\Scripts\vninv.exe --version` -> `vn-invoice-mcp 0.1.0` (exit 0)
+
+### M1 Verification (2026-12-18 — Core Primitives & Frozen Models)
+All M1 checks executed in `.venv` (Python 3.15.2, Windows) passed:
+- `.\.venv\Scripts\ruff.exe check .` -> `All checks passed!` (exit 0)
+- `.\.venv\Scripts\ruff.exe format --check .` -> `38 files already formatted` (exit 0)
+- `.\.venv\Scripts\mypy.exe --strict src` -> `Success: no issues found in 20 source files` (exit 0)
+- `.\.venv\Scripts\pytest.exe --cov=vn_invoice_mcp.core --cov=vn_invoice_mcp.models --cov-report=term-missing --cov-fail-under=90` -> `459 passed` in `3.57s` (`95.30%` branch coverage, `--disable-socket` active, zero `float` in `core/` and `models/` verified by AST test)
