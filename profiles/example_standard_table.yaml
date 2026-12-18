@@ -1,0 +1,53 @@
+name: example_standard_table
+role: standard_table
+sheet: auto
+header_detect:
+  scan_rows: 30
+  min_match: 3
+columns:
+  invoice_no:
+    synonyms: ["số hóa đơn", "so hoa don", "số hđ", "so hd", "shdon", "invoice no"]
+    required: true
+    type: str
+  series:
+    synonyms: ["ký hiệu", "ky hieu", "khhdon", "series"]
+    required: false
+    type: str
+  template_code:
+    synonyms: ["mẫu số", "mau so", "khmshdon", "template code"]
+    required: false
+    type: str
+  invoice_date:
+    synonyms: ["ngày hóa đơn", "ngay hoa don", "ngày lập", "ngay lap", "invoice date"]
+    required: true
+    type: date
+  tax_code:
+    synonyms: ["mã số thuế", "ma so thue", "mst", "tax code"]
+    required: true
+    type: str
+  company:
+    synonyms: ["tên công ty", "ten cong ty", "tên đơn vị", "đơn vị", "company"]
+    required: true
+    type: str
+  quantity:
+    synonyms: ["số lượng", "so luong", "sl", "qty"]
+    required: false
+    type: int
+  amount:
+    synonyms: ["tổng thanh toán", "tong thanh toan", "tổng tiền", "thành tiền", "amount"]
+    required: true
+    type: money
+  note:
+    synonyms: ["ghi chú", "ghi chu", "note"]
+    required: false
+    type: str
+row_rules:
+  total_row_markers: ["tổng cộng", "tong cong", "total"]
+  skip_blank_rows: true
+  group_by: none
+  fill_merged_group_columns_only: true
+date_formats: ["%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d", "%d/%m/%y"]
+day_first: true
+strict_date_format: false
+number_locale: vi
+currency: VND

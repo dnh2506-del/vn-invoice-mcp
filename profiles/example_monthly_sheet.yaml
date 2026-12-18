@@ -1,0 +1,53 @@
+name: example_monthly_sheet
+role: monthly_sheet
+sheet: auto
+header_detect:
+  scan_rows: 30
+  min_match: 3
+columns:
+  quantity:
+    synonyms: ["số lượng", "so luong", "sl", "qty"]
+    required: false
+    type: int
+  ticket_no:
+    synonyms: ["mã vé", "ma ve", "số vé", "so ve", "ticket no"]
+    required: false
+    type: str
+  flight_date:
+    synonyms: ["ngày bay", "ngay bay", "flight date"]
+    required: false
+    type: date
+  booking_code:
+    synonyms: ["mã đặt chỗ", "ma dat cho", "pnr", "booking code"]
+    required: true
+    type: str
+  customer:
+    synonyms: ["tên khách", "ten khach", "hành khách", "khách hàng", "customer"]
+    required: false
+    type: str
+  company:
+    synonyms: ["tên công ty", "ten cong ty", "công ty", "đơn vị", "company"]
+    required: false
+    type: str
+  itinerary:
+    synonyms: ["hành trình", "hanh trinh", "itinerary"]
+    required: false
+    type: str
+  amount:
+    synonyms: ["giá vé", "gia ve", "thành tiền", "thanh tien", "giá bán", "amount"]
+    required: true
+    type: money
+  note:
+    synonyms: ["ghi chú", "ghi chu", "note"]
+    required: false
+    type: str
+row_rules:
+  total_row_markers: ["tổng cộng", "tong cong", "cộng", "cong", "total"]
+  skip_blank_rows: true
+  group_by: invoice_block
+  fill_merged_group_columns_only: true
+date_formats: ["%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d", "%d/%m/%y"]
+day_first: true
+strict_date_format: false
+number_locale: vi
+currency: VND

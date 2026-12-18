@@ -5,7 +5,7 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from vn_invoice_mcp.models.recon import SourceRole
 
@@ -56,6 +56,8 @@ class RowRulesConfig(BaseModel):
     group_by: Literal["invoice_block", "none", "column"] = "invoice_block"
     group_column: str | None = None
     fill_merged_group_columns_only: bool = True
+    merged_fill_columns: tuple[str, ...] = ()
+    header_row: int | None = Field(default=None, ge=1)
 
 
 class SourceProfile(BaseModel):
@@ -71,4 +73,12 @@ class SourceProfile(BaseModel):
     row_rules: RowRulesConfig = Field(default_factory=RowRulesConfig)
     date_formats: tuple[str, ...] = _DEFAULT_DATE_FORMATS
     day_first: bool = True
+    strict_date_format: bool = False
     number_locale: Literal["vi", "en", "xml"] = "vi"
+    currency: str = "VND"
+
+    @model_validator(mode="after")
+    def _validate_group_column(self) -> SourceProfile:
+        if self.row_rules.group_by == "column" and not self.row_rules.group_column:
+            raise ValueError("row_rules.group_column is required when group_by='column'")
+        return self

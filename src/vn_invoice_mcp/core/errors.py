@@ -210,6 +210,46 @@ MESSAGE_REGISTRY: dict[str, MessageSpec] = {
         fix_hint_vi="Bổ sung dữ liệu gốc từ bảng kê/phiếu yêu cầu hoặc ghi nhận thiếu.",
         fix_hint_en="Supply missing source data from upstream records or document the gap.",
     ),
+    "S005_EXCEL_FORMULA_ERROR": MessageSpec(
+        code="S005_EXCEL_FORMULA_ERROR",
+        default_severity=Severity.ERROR,
+        vi="Ô Excel chứa mã lỗi công thức ({error_code}, ví dụ #REF!, #DIV/0!, #VALUE!).",
+        en="Excel cell contains a formula error code ({error_code}, e.g. #REF!, #DIV/0!, #VALUE!).",
+        fix_hint_vi="Kiểm tra và sửa công thức bị lỗi trong file Excel nguồn rồi lưu lại.",
+        fix_hint_en="Fix the broken formula in the source Excel workbook and re-save.",
+    ),
+    "S006_NUMERIC_ID_COERCED": MessageSpec(
+        code="S006_NUMERIC_ID_COERCED",
+        default_severity=Severity.WARN,
+        vi=(
+            "Cột định danh ({field}) bị Excel lưu dạng số (mất số 0 đầu hoặc có đuôi .0); "
+            "đã chuẩn hóa về chuỗi chữ số trong khóa so khớp và giữ nguyên giá trị gốc."
+        ),
+        en=(
+            "Identifier column ({field}) was stored as a number in Excel (dropped leading zero "
+            "or .0 suffix); normalized to digit string in matching keys while preserving raw."
+        ),
+        fix_hint_vi=(
+            "Định dạng cột mã số/MST/số hóa đơn thành Text trong Excel trước khi nhập liệu."
+        ),
+        fix_hint_en="Format ID/MST/invoice number columns as Text in Excel before data entry.",
+    ),
+    "S007_UNSUPPORTED_FORMAT": MessageSpec(
+        code="S007_UNSUPPORTED_FORMAT",
+        default_severity=Severity.ERROR,
+        vi="Định dạng bảng tính không được hỗ trợ hoặc thiếu thư viện đọc tương ứng.",
+        en="Spreadsheet format is unsupported or its reader dependency is unavailable.",
+        fix_hint_vi="Chuyển file sang .xlsx/.csv hoặc cài đặt python-calamine cho file .xls.",
+        fix_hint_en="Convert the file to .xlsx/.csv or install python-calamine for .xls support.",
+    ),
+    "S008_BLOCK_TOTAL_MISMATCH": MessageSpec(
+        code="S008_BLOCK_TOTAL_MISMATCH",
+        default_severity=Severity.WARN,
+        vi="Tổng dòng chi tiết trong block hóa đơn không khớp giá trị dòng TỔNG CỘNG.",
+        en="Sum of detail rows in an invoice block does not match the TỔNG CỘNG row amount.",
+        fix_hint_vi="Kiểm tra lại công thức TỔNG CỘNG hoặc các dòng chi tiết trong block.",
+        fix_hint_en="Inspect the TỔNG CỘNG formula or detail rows inside the invoice block.",
+    ),
     # ------------------------------------------------------------------
     # Audit rules (A001 - A020)
     # ------------------------------------------------------------------

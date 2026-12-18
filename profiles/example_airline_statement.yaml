@@ -1,0 +1,49 @@
+name: example_airline_statement
+role: airline_statement
+sheet: auto
+header_detect:
+  scan_rows: 30
+  min_match: 3
+columns:
+  airline:
+    synonyms: ["hãng", "hang", "hãng bay", "airline", "carrier"]
+    required: false
+    type: str
+  booking_code:
+    synonyms: ["mã đặt chỗ", "ma dat cho", "pnr", "booking code", "record locator"]
+    required: true
+    type: str
+  ticket_no:
+    synonyms: ["mã vé", "ma ve", "số vé", "so ve", "ticket no", "ticket number"]
+    required: false
+    type: str
+  flight_date:
+    synonyms: ["ngày bay", "ngay bay", "flight date", "departure date"]
+    required: true
+    type: date
+  customer:
+    synonyms: ["tên khách", "ten khach", "hành khách", "passenger", "customer"]
+    required: false
+    type: str
+  itinerary:
+    synonyms: ["hành trình", "hanh trinh", "route", "itinerary"]
+    required: false
+    type: str
+  amount:
+    synonyms: ["giá vé", "gia ve", "thành tiền", "thanh tien", "số tiền", "amount"]
+    required: true
+    type: money
+  note:
+    synonyms: ["ghi chú", "ghi chu", "note"]
+    required: false
+    type: str
+row_rules:
+  total_row_markers: ["tổng cộng", "tong cong", "total"]
+  skip_blank_rows: true
+  group_by: none
+  fill_merged_group_columns_only: true
+date_formats: ["%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d", "%d/%m/%y"]
+day_first: true
+strict_date_format: false
+number_locale: vi
+currency: VND

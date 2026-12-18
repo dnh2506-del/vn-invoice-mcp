@@ -1,0 +1,54 @@
+name: example_invoice_request
+role: invoice_request
+sheet: auto
+header_detect:
+  scan_rows: 30
+  min_match: 3
+columns:
+  request_no:
+    synonyms: ["mã phiếu", "ma phieu", "số phiếu", "so phieu", "phiếu yêu cầu", "request no"]
+    required: true
+    type: str
+  invoice_date:
+    synonyms: ["ngày yêu cầu", "ngay yeu cau", "ngày hóa đơn", "ngày lập", "ngay", "date"]
+    required: false
+    type: date
+  company:
+    synonyms: ["tên công ty", "ten cong ty", "công ty", "đơn vị", "company"]
+    required: false
+    type: str
+  tax_code:
+    synonyms: ["mã số thuế", "ma so thue", "mst", "tax code"]
+    required: false
+    type: str
+  airline:
+    synonyms: ["hãng", "hang", "hãng bay", "airline"]
+    required: false
+    type: str
+  booking_code:
+    synonyms: ["mã đặt chỗ", "ma dat cho", "pnr", "booking code"]
+    required: true
+    type: str
+  ticket_no:
+    synonyms: ["mã vé", "ma ve", "số vé", "so ve", "ticket no"]
+    required: false
+    type: str
+  amount:
+    synonyms: ["giá bán", "gia ban", "giá vé", "thành tiền", "số tiền", "amount"]
+    required: true
+    type: money
+  note:
+    synonyms: ["ghi chú", "ghi chu", "note"]
+    required: false
+    type: str
+row_rules:
+  total_row_markers: ["tổng cộng", "tong cong", "total"]
+  skip_blank_rows: true
+  group_by: column
+  group_column: request_no
+  fill_merged_group_columns_only: true
+date_formats: ["%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d", "%d/%m/%y"]
+day_first: true
+strict_date_format: false
+number_locale: vi
+currency: VND

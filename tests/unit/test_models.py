@@ -162,6 +162,10 @@ def test_message_registry_completeness_and_bilingual_findings() -> None:
         "S002_HEADER_NOT_FOUND",
         "S003_MISSING_REQUIRED_COLUMN",
         "S004_MISSING_DATA_EXPLICIT",
+        "S005_EXCEL_FORMULA_ERROR",
+        "S006_NUMERIC_ID_COERCED",
+        "S007_UNSUPPORTED_FORMAT",
+        "S008_BLOCK_TOTAL_MISMATCH",
         *[f"A{idx:03d}" for idx in range(1, 21)],
         *[rc.value for rc in ReasonCode],
     ]
