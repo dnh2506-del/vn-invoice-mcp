@@ -1,4 +1,4 @@
-"""AST security/invariant test verifying ZERO `float` usage in `core/`, `models/`, `einvoice/`."""
+"""AST security/invariant test verifying ZERO `float` usage in core, models, einvoice, audit."""
 
 from __future__ import annotations
 
@@ -8,16 +8,21 @@ from pathlib import Path
 import pytest
 
 SRC_ROOT = Path(__file__).resolve().parents[2] / "src" / "vn_invoice_mcp"
-MONEY_SENSITIVE_DIRS = (SRC_ROOT / "core", SRC_ROOT / "models", SRC_ROOT / "einvoice")
+MONEY_SENSITIVE_DIRS = (
+    SRC_ROOT / "core",
+    SRC_ROOT / "models",
+    SRC_ROOT / "einvoice",
+    SRC_ROOT / "audit",
+)
 
 
 @pytest.mark.security
 def test_no_float_in_money_sensitive_modules_ast() -> None:
-    """Ensure core/, models/, and einvoice/ contain zero float literals, names, or calls."""
+    """Ensure core/, models/, einvoice/, and audit/ contain zero float literals, names, or calls."""
     py_files = [
         path for directory in MONEY_SENSITIVE_DIRS for path in sorted(directory.rglob("*.py"))
     ]
-    assert py_files, "Expected Python modules in core/, models/, and einvoice/"
+    assert py_files, "Expected Python modules in core/, models/, einvoice/, and audit/"
 
     violations: list[str] = []
     for path in py_files:

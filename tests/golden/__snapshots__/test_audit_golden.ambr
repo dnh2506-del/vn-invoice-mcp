@@ -1,0 +1,380 @@
+# serializer version: 1
+# name: test_audit_reports_golden_snapshots[audit_json]
+  '''
+  {
+    "entries": [
+      {
+        "buyer_name": "CÔNG TY CỔ PHẦN THỬ NGHIỆM BETA",
+        "buyer_tax_code": null,
+        "content_hash": "4ec96ed7299c94e8f4b5288c532012c23d95e490e9ea7cfdb003dd9dbaa23e4a",
+        "currency": "VND",
+        "error_count": 0,
+        "file": "01_viettel_sinvoice_2_1_0_xmldsig_original.xml",
+        "findings": [],
+        "fx_rate": "1",
+        "info_count": 0,
+        "is_replaced": false,
+        "issue_date": "2026-07-15",
+        "number": "1",
+        "schema_version": "2.1.0",
+        "seller_name": "CÔNG TY TNHH DỊCH VỤ MẪU ALPHA",
+        "seller_tax_code": "9910010006",
+        "series": "C26TAA",
+        "status": "PASS",
+        "template_code": "1",
+        "total_before_tax": "3500000",
+        "total_discount": null,
+        "total_payable": "3850000",
+        "total_tax": "350000",
+        "vendor_flavor": "viettel_sinvoice",
+        "warn_count": 0
+      },
+      {
+        "buyer_name": "CÔNG TY CỔ PHẦN THỬ NGHIỆM BETA",
+        "buyer_tax_code": null,
+        "content_hash": "87f5feea96577576dda6ed07ab39d25961931b5291cd76da5817fd52d6d1ecc5",
+        "currency": "VND",
+        "error_count": 0,
+        "file": "02_vnpt_2_1_0_tdiep_wrapped_ns.xml",
+        "findings": [
+          {
+            "actual": "total_payable=4198000 active",
+            "code": "A019",
+            "evidence": {
+              "actual": "total_payable=4198000 active",
+              "expected": "replaced invoice excluded from payable totals",
+              "issue": "replaced_root_active",
+              "normalized_key": "9920020003|1|C26TAA|25",
+              "raw_number": "25",
+              "rule": "A019",
+              "xpath": "/DLHDon/NDHDon/TToan/TgTTTBSo"
+            },
+            "expected": "replaced invoice excluded from payable totals",
+            "fix_hint_en": "Exclude replaced root invoices from totals and maintain consistent correction chains per TT 91/2026.",
+            "fix_hint_vi": "Loại bỏ hóa đơn gốc đã bị thay thế khỏi tổng tiền và giữ chuỗi nhất quán theo Điều 10 TT 91/2026.",
+            "message_en": "Replacement/adjustment chain references missing root, double-counts replaced root, or mixes adjustment and replacement (TT 91/2026/TT-BTC).",
+            "message_vi": "Chuỗi thay thế/điều chỉnh thiếu hóa đơn gốc, tính trùng gốc đã thay thế, hoặc trộn lẫn hình thức xử lý sai sót (TT 91/2026/TT-BTC).",
+            "severity": "WARN",
+            "source_ref": "02_vnpt_2_1_0_tdiep_wrapped_ns.xml:/NDHDon/TToan/TgTTTBSo"
+          }
+        ],
+        "fx_rate": "1",
+        "info_count": 0,
+        "is_replaced": true,
+        "issue_date": "2026-07-15",
+        "number": "25",
+        "schema_version": "2.1.0",
+        "seller_name": "CÔNG TY TNHH DỊCH VỤ MẪU ALPHA",
+        "seller_tax_code": "9920020003",
+        "series": "C26TAA",
+        "status": "WARN",
+        "template_code": "1",
+        "total_before_tax": "3900000",
+        "total_discount": null,
+        "total_payable": "4198000",
+        "total_tax": "298000",
+        "vendor_flavor": "vnpt",
+        "warn_count": 1
+      },
+      {
+        "buyer_name": "CÔNG TY CỔ PHẦN THỬ NGHIỆM BETA",
+        "buyer_tax_code": null,
+        "content_hash": "a7ff3828fec58e1129edb0b80e5d5bdf7ace0b7f585788cf4ecfb75421b7d020",
+        "currency": "VND",
+        "error_count": 0,
+        "file": "03_misa_2_1_1_xades_ktpvdc_mix.xml",
+        "findings": [],
+        "fx_rate": "1",
+        "info_count": 0,
+        "is_replaced": false,
+        "issue_date": "2026-09-15",
+        "number": "102",
+        "schema_version": "2.1.1",
+        "seller_name": "CÔNG TY TNHH DỊCH VỤ MẪU ALPHA",
+        "seller_tax_code": "9930030018",
+        "series": "C26TAA",
+        "status": "PASS",
+        "template_code": "1",
+        "total_before_tax": "3500000",
+        "total_discount": null,
+        "total_payable": "3635000",
+        "total_tax": "135000",
+        "vendor_flavor": "misa_meinvoice",
+        "warn_count": 0
+      },
+      {
+        "buyer_name": "CÔNG TY CỔ PHẦN THỬ NGHIỆM BETA",
+        "buyer_tax_code": null,
+        "content_hash": "78815e631580cae62c39f7abbe5bd8550fb34fffe91d17823c45aa9dd8fc892e",
+        "currency": "VND",
+        "error_count": 0,
+        "file": "04_viettel_2_1_1_adjustment.xml",
+        "findings": [],
+        "fx_rate": "1",
+        "info_count": 0,
+        "is_replaced": false,
+        "issue_date": "2026-09-20",
+        "number": "7",
+        "schema_version": "2.1.1",
+        "seller_name": "CÔNG TY TNHH DỊCH VỤ MẪU ALPHA",
+        "seller_tax_code": "9910010006",
+        "series": "C26DAA",
+        "status": "PASS",
+        "template_code": "1",
+        "total_before_tax": "-300000",
+        "total_discount": null,
+        "total_payable": "-330000",
+        "total_tax": "-30000",
+        "vendor_flavor": "viettel_sinvoice",
+        "warn_count": 0
+      },
+      {
+        "buyer_name": "CÔNG TY CỔ PHẦN THỬ NGHIỆM BETA",
+        "buyer_tax_code": null,
+        "content_hash": "d951693cf8bc0272ecb058e8a5e62537f5ed8589e75d5b96b6f28503d0ee7112",
+        "currency": "VND",
+        "error_count": 0,
+        "file": "05_vnpt_2_1_0_replacement.xml",
+        "findings": [],
+        "fx_rate": "1",
+        "info_count": 0,
+        "is_replaced": false,
+        "issue_date": "2026-07-20",
+        "number": "26",
+        "schema_version": "2.1.0",
+        "seller_name": "CÔNG TY TNHH DỊCH VỤ MẪU ALPHA",
+        "seller_tax_code": "9920020003",
+        "series": "C26TAA",
+        "status": "PASS",
+        "template_code": "1",
+        "total_before_tax": "3600000",
+        "total_discount": null,
+        "total_payable": "3888000",
+        "total_tax": "288000",
+        "vendor_flavor": "vnpt",
+        "warn_count": 0
+      },
+      {
+        "buyer_name": "NGUYỄN VĂN MẪU",
+        "buyer_tax_code": "096999000111",
+        "content_hash": "4b9aa63b06c47ca99433a6bf7694cc3473ec8ac5c7be2ab5fa155a39385cf8d9",
+        "currency": "VND",
+        "error_count": 0,
+        "file": "06_misa_2_1_1_personal_cccd_buyer_branch_seller.xml",
+        "findings": [],
+        "fx_rate": "1",
+        "info_count": 0,
+        "is_replaced": false,
+        "issue_date": "2026-09-16",
+        "number": "103",
+        "schema_version": "2.1.1",
+        "seller_name": "CÔNG TY TNHH DỊCH VỤ MẪU ALPHA",
+        "seller_tax_code": "9930030018-001",
+        "series": "C26TAA",
+        "status": "PASS",
+        "template_code": "1",
+        "total_before_tax": "800000",
+        "total_discount": null,
+        "total_payable": "864000",
+        "total_tax": "64000",
+        "vendor_flavor": "misa_meinvoice",
+        "warn_count": 0
+      },
+      {
+        "buyer_name": "CÔNG TY CỔ PHẦN THỬ NGHIỆM BETA",
+        "buyer_tax_code": null,
+        "content_hash": "488b2d9c312d3a14e4b0022dcc760c41076dc0c28a71e36871d1dac5031a4cf0",
+        "currency": "USD",
+        "error_count": 0,
+        "file": "08_usd_promo_discount_note_unknown_tags.xml",
+        "findings": [
+          {
+            "actual": "1 -> 31",
+            "code": "A015",
+            "evidence": {
+              "actual": "1 -> 31",
+              "curr_raw_number": "31",
+              "expected": "continuous sequence (missing 2..30)",
+              "missing_count": "29",
+              "prev_raw_number": "1",
+              "rule": "A015",
+              "series_key": "9910010006|1|C26TAA",
+              "xpath": "/DLHDon/TTChung/SHDon"
+            },
+            "expected": "continuous sequence (missing 2..30)",
+            "fix_hint_en": "Check whether intermediate invoice XML files are missing from the batch.",
+            "fix_hint_vi": "Kiểm tra xem có hóa đơn bị thiếu khi xuất/thu thập file XML hay không.",
+            "message_en": "Gap detected in invoice number sequence for the same seller, template, and series.",
+            "message_vi": "Phát hiện khoảng trống dãy số hóa đơn cùng người bán, mẫu số và ký hiệu.",
+            "severity": "INFO",
+            "source_ref": "08_usd_promo_discount_note_unknown_tags.xml:/TTChung/SHDon"
+          }
+        ],
+        "fx_rate": "25000",
+        "info_count": 1,
+        "is_replaced": false,
+        "issue_date": "2026-07-15",
+        "number": "31",
+        "schema_version": "2.1.0",
+        "seller_name": "CÔNG TY TNHH DỊCH VỤ MẪU ALPHA",
+        "seller_tax_code": "9910010006",
+        "series": "C26TAA",
+        "status": "INFO",
+        "template_code": "1",
+        "total_before_tax": "280",
+        "total_discount": "0",
+        "total_payable": "308",
+        "total_tax": "28",
+        "vendor_flavor": null,
+        "warn_count": 0
+      }
+    ],
+    "failed_files": [],
+    "findings": [
+      {
+        "actual": "total_payable=4198000 active",
+        "code": "A019",
+        "evidence": {
+          "actual": "total_payable=4198000 active",
+          "expected": "replaced invoice excluded from payable totals",
+          "issue": "replaced_root_active",
+          "normalized_key": "9920020003|1|C26TAA|25",
+          "raw_number": "25",
+          "rule": "A019",
+          "xpath": "/DLHDon/NDHDon/TToan/TgTTTBSo"
+        },
+        "expected": "replaced invoice excluded from payable totals",
+        "fix_hint_en": "Exclude replaced root invoices from totals and maintain consistent correction chains per TT 91/2026.",
+        "fix_hint_vi": "Loại bỏ hóa đơn gốc đã bị thay thế khỏi tổng tiền và giữ chuỗi nhất quán theo Điều 10 TT 91/2026.",
+        "message_en": "Replacement/adjustment chain references missing root, double-counts replaced root, or mixes adjustment and replacement (TT 91/2026/TT-BTC).",
+        "message_vi": "Chuỗi thay thế/điều chỉnh thiếu hóa đơn gốc, tính trùng gốc đã thay thế, hoặc trộn lẫn hình thức xử lý sai sót (TT 91/2026/TT-BTC).",
+        "severity": "WARN",
+        "source_ref": "02_vnpt_2_1_0_tdiep_wrapped_ns.xml:/NDHDon/TToan/TgTTTBSo"
+      },
+      {
+        "actual": "1 -> 31",
+        "code": "A015",
+        "evidence": {
+          "actual": "1 -> 31",
+          "curr_raw_number": "31",
+          "expected": "continuous sequence (missing 2..30)",
+          "missing_count": "29",
+          "prev_raw_number": "1",
+          "rule": "A015",
+          "series_key": "9910010006|1|C26TAA",
+          "xpath": "/DLHDon/TTChung/SHDon"
+        },
+        "expected": "continuous sequence (missing 2..30)",
+        "fix_hint_en": "Check whether intermediate invoice XML files are missing from the batch.",
+        "fix_hint_vi": "Kiểm tra xem có hóa đơn bị thiếu khi xuất/thu thập file XML hay không.",
+        "message_en": "Gap detected in invoice number sequence for the same seller, template, and series.",
+        "message_vi": "Phát hiện khoảng trống dãy số hóa đơn cùng người bán, mẫu số và ký hiệu.",
+        "severity": "INFO",
+        "source_ref": "08_usd_promo_discount_note_unknown_tags.xml:/TTChung/SHDon"
+      }
+    ],
+    "generated_at": "2026-12-18T00:00:00Z",
+    "replaced_keys": [
+      "9920020003|1|C26TAA|25"
+    ],
+    "summary": {
+      "by_code": {
+        "A015": 1,
+        "A019": 1
+      },
+      "by_schema_version": {
+        "2.1.0": 4,
+        "2.1.1": 3
+      },
+      "by_vendor": {
+        "misa_meinvoice": 2,
+        "unknown": 1,
+        "viettel_sinvoice": 2,
+        "vnpt": 2
+      },
+      "clean_invoices": 5,
+      "error_count": 0,
+      "failed_files_count": 0,
+      "info_count": 1,
+      "invoices_with_errors": 0,
+      "invoices_with_warnings": 1,
+      "replaced_invoices_count": 1,
+      "total_before_tax_vnd": "11100000",
+      "total_invoices": 7,
+      "total_payable_vnd": "11907000",
+      "total_tax_vnd": "807000",
+      "warn_count": 1
+    },
+    "tolerance": {
+      "fx_decimals": 2,
+      "line_amount_vnd": "1",
+      "strict_mode": false,
+      "sum_rounding_per_line_vnd": "1",
+      "tax_per_rate_vnd": "1",
+      "total_payable_vnd": "5"
+    },
+    "tool_version": "0.1.0"
+  }
+  
+  '''
+# ---
+# name: test_audit_reports_golden_snapshots[audit_md]
+  '''
+  # Báo cáo kiểm toán hóa đơn điện tử
+  
+  - Thời điểm tạo: `2026-12-18T00:00:00Z`
+  - Phiên bản công cụ: `0.1.0`
+  
+  ## Tổng quan
+  
+  | Chỉ tiêu | Giá trị |
+  | --- | ---: |
+  | Tổng số hóa đơn | 7 |
+  | Hóa đơn sạch (PASS) | 5 |
+  | Hóa đơn có lỗi (ERROR) | 0 |
+  | Hóa đơn có cảnh báo (WARN) | 1 |
+  | Hóa đơn gốc bị thay thế | 1 |
+  | File không đọc được | 0 |
+  | Tổng lỗi ERROR | 0 |
+  | Tổng cảnh báo WARN | 1 |
+  | Tổng thông tin INFO | 1 |
+  | Tổng trước thuế (VND, hiệu lực) | 11100000 |
+  | Tổng thuế GTGT (VND, hiệu lực) | 807000 |
+  | Tổng thanh toán (VND, hiệu lực) | 11907000 |
+  
+  ## Dung sai áp dụng
+  
+  | Parameter | Value |
+  | --- | ---: |
+  | line_amount_vnd | 1 |
+  | sum_rounding_per_line_vnd | 1 |
+  | tax_per_rate_vnd | 1 |
+  | total_payable_vnd | 5 |
+  | strict_mode | False |
+  | fx_decimals | 2 |
+  
+  ## Thống kê theo mã
+  
+  | Code | Count |
+  | --- | ---: |
+  | A015 | 1 |
+  | A019 | 1 |
+  
+  ## Thống kê theo nhà cung cấp
+  
+  | Vendor | Count |
+  | --- | ---: |
+  | misa_meinvoice | 2 |
+  | unknown | 1 |
+  | viettel_sinvoice | 2 |
+  | vnpt | 2 |
+  
+  ## Chi tiết phát hiện
+  
+  | Severity | Code | Source Ref | Actual | Expected | Message | Fix Hint |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | WARN | A019 | 02_vnpt_2_1_0_tdiep_wrapped_ns.xml:/NDHDon/TToan/TgTTTBSo | total_payable=4198000 active | replaced invoice excluded from payable totals | Chuỗi thay thế/điều chỉnh thiếu hóa đơn gốc, tính trùng gốc đã thay thế, hoặc trộn lẫn hình thức xử lý sai sót (TT 91/2026/TT-BTC). | Loại bỏ hóa đơn gốc đã bị thay thế khỏi tổng tiền và giữ chuỗi nhất quán theo Điều 10 TT 91/2026. |
+  | INFO | A015 | 08_usd_promo_discount_note_unknown_tags.xml:/TTChung/SHDon | 1 -> 31 | continuous sequence (missing 2..30) | Phát hiện khoảng trống dãy số hóa đơn cùng người bán, mẫu số và ký hiệu. | Kiểm tra xem có hóa đơn bị thiếu khi xuất/thu thập file XML hay không. |
+  
+  '''
+# ---
