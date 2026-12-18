@@ -1,0 +1,125 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "vn-invoice-mcp"
+version = "0.1.0"
+description = "Vietnam E-Invoice Parser, Math Auditor, 3-Tier Fuzzy Reconciler, and Privacy Shadow Generator (CLI + Local MCP Server)"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+authors = [
+    { name = "vn-invoice-mcp contributors" },
+]
+keywords = [
+    "vietnam",
+    "e-invoice",
+    "einvoice",
+    "tt78",
+    "tt91",
+    "reconciliation",
+    "audit",
+    "mcp",
+    "privacy",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Financial and Insurance Industry",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Typing :: Typed",
+]
+dependencies = [
+    "lxml>=5.0",
+    "pydantic>=2.0",
+    "typer>=0.12",
+    "rich>=13.0",
+    "openpyxl>=3.1",
+    "python-calamine>=0.2",
+    "rapidfuzz>=3.0",
+    "pyyaml>=6.0",
+    "mcp>=1.0",
+]
+
+[project.optional-dependencies]
+sql = [
+    "duckdb>=1.0",
+]
+parquet = [
+    "pyarrow>=16.0",
+]
+crypto = [
+    "signxml>=3.2",
+    "cryptography>=42.0",
+]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+    "hypothesis>=6.100",
+    "pytest-socket>=0.7",
+    "syrupy>=4.6",
+    "ruff>=0.6",
+    "mypy>=1.11",
+    "types-PyYAML>=6.0",
+    "pre-commit>=3.8",
+    "pip-audit>=2.7",
+    "build>=1.2",
+]
+
+[project.scripts]
+vninv = "vn_invoice_mcp.cli.main:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/vn_invoice_mcp"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["src", "tests", "scripts"]
+extend-exclude = ["vn-invoice-mcp-SPEC.md"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "W", "N"]
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.mypy]
+strict = true
+python_version = "3.11"
+mypy_path = "src"
+packages = ["vn_invoice_mcp"]
+warn_unused_configs = true
+show_error_codes = true
+
+[[tool.mypy.overrides]]
+module = [
+    "openpyxl.*",
+    "lxml.*",
+    "signxml.*",
+    "python_calamine.*",
+    "rapidfuzz.*",
+    "duckdb.*",
+    "pyarrow.*",
+]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--disable-socket --strict-markers -ra"
+markers = [
+    "unit: Unit tests",
+    "property: Hypothesis property-based tests",
+    "golden: Snapshot/golden tests",
+    "security: Security and privacy boundary tests",
+    "e2e: End-to-end tests",
+    "perf: Performance benchmark tests",
+]
+
+[tool.coverage.run]
+source = ["src/vn_invoice_mcp"]
+branch = true
