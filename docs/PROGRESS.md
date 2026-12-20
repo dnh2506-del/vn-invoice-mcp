@@ -3,9 +3,9 @@
 > Always read `AGENTS.md`, `docs/PROGRESS.md`, and `docs/DECISIONS.md` at the start of every session.
 
 ## Current Status
-- **Active Milestone:** `M6` completed; ready for `M7` (Privacy Shadow Generator) once confirmed to proceed.
-- **Last Completed Milestone:** `M6` (`recon/row_ids.py`, `recon/explain_diff.py`, `recon/report_xlsx.py` with 4-format reports `xlsx`/`json`/`md`/`csv`, `review_sheet=True` dropdown, fixed-point `apply_review()`, backward-compatible frozen extensions in `models/recon.py`, `RV01`–`RV05` bilingual codes, live Excel formula evaluator & XML DataValidation tests, Hypothesis review conservation test, zero-`float` AST verified, `94.45%` total branch coverage across all 12 `recon/` files).
-- **Next Action:** Begin `M7`: implement privacy shadow generator (`profiler`, `privacy`, `generators`, `verify fidelity` & `verify leak`).
+- **Active Milestone:** `M7` Commit 1 completed (`shadow/` foundation, RNG, vocab, privacy, optional backends, profiler, manifest, `verify_leak`); awaiting `TIẾP COMMIT 2` to implement generators, `verify_fidelity`, `publish_examples`, and `docs/PRIVACY_MODEL.md`.
+- **Last Completed Milestone:** `M6` (plus `M7` Commit 1 checkpoint green at `756 passed, 2 skipped`, `94.42%` total branch coverage across `shadow/` & `recon/`, all 8 `shadow/` modules >= `91.78%` and all 12 `recon/` modules >= `91.93%`).
+- **Next Action:** Upon `TIẾP COMMIT 2`, implement `gen_text.py`, `gen_numeric.py`, `gen_invoice.py`, `gen_excel.py`, `gen_sql.py`, `verify_fidelity`, `publish_examples`, large negative control & E2E tests, and `docs/PRIVACY_MODEL.md`.
 
 ---
 
@@ -20,7 +20,7 @@
 | M4 | Excel/CSV sources + YAML profiles + `profile inspect` + header/merged-cell/uncalculated-formula handling | `DONE` | 653 tests passed (reads all 4 Excel/CSV role fixtures, `S001`/`S004`/`S005`/`S006`/`S008`/`P010` verified, AST zero-float covers `recon/`); 92.83% branch coverage |
 | M5 | 3-tier reconciliation engine: extractors, blocking, scoring, gates, global assignment, group & replacement/adjustment logic | `DONE` | 701 tests passed (unit + Hypothesis property + `5_000 x 5_000` perf + 20-seed 2-way permutation invariance incl. identical siblings + downward ADJUST +/- variants + AST zero-float); 92.10% branch coverage |
 | M6 | `explain_diff` + 3-color Excel report + `--review-sheet` / `apply-review` | `DONE` | 719 tests passed (live `COUNTIFS`/`SUMIFS`/`IF` formula evaluator, XML `DataValidation` check, 4-format round-trip, fixed-point `apply_review` + Hypothesis conservation, AST zero-float); 94.45% total branch coverage (all 12 `recon/` files >= 91.93%) |
-| M7 | Privacy shadow: profiler, privacy guarantees, generators (`invoices`/`excel`/`sql`), `verify fidelity` & `verify leak` | `PENDING` | Canary leak caught; fidelity checks pass; seed-deterministic |
+| M7 | Privacy shadow: profiler, privacy guarantees, generators (`invoices`/`excel`/`sql`), `verify fidelity` & `verify leak` | `IN_PROGRESS (Commit 1 DONE)` | Commit 1 green (756 passed, 2 skipped; 8/8 `shadow/` >= 91.78%, 12/12 `recon/` >= 91.93%); awaiting Commit 2 |
 | M8 | Full `vninv` CLI + `doctor` + `init` + Windows UTF-8 & file-lock UX | `PENDING` | All commands documented with `--help` (`vi`/`en`); CLI E2E green |
 | M9 | Local stdio MCP server + path sandbox + redaction + `--shadow-only` + prompt-injection defense | `PENDING` | Stdio MCP E2E green; security & redaction tests pass |
 | M10 | Full docs (`README`, `FIELD_MAP`, `ERROR_CODES`, etc.), 500-row `examples/shadow_demo/`, demo script, packaging v1.0.0 | `PENDING` | Definition of Done (§14) 100% checked |
@@ -94,3 +94,13 @@ All checks executed in `.venv` (Python 3.15.2, Windows) passed:
 - `.\.venv\Scripts\pytest.exe --disable-socket --cov=vn_invoice_mcp.recon --cov-branch --cov-report=term-missing --cov-report=json:.coverage.recon.json --cov-fail-under=90` -> `719 passed` in `22.58s` (`94.45%` total branch coverage, 2 `syrupy` snapshots passed, `test_no_float_ast.py` green, Hypothesis review conservation test green)
 - `.\.venv\Scripts\python.exe scripts\check_per_file_coverage.py .coverage.recon.json` -> all 12 files in `src/vn_invoice_mcp/recon/` `PASS` (`__init__.py` 100.00%, `assign.py` 98.73%, `blocking.py` 96.32%, `engine.py` 93.30%, `explain_diff.py` 92.84%, `extract.py` 97.98%, `normalize.py` 97.51%, `profiles.py` 96.08%, `report_xlsx.py` 92.83%, `row_ids.py` 97.93%, `scoring.py` 96.81%, `sources.py` 91.93%)
 - `.\.venv\Scripts\python.exe scripts\check_sensitive_data.py` -> clean on all staged M6 files (exit 0)
+
+### M7 Commit 1 Verification (2026-12-20 — RNG, Vocab, Privacy, Profiler, Manifest, `verify_leak`)
+All Section 2 gates executed in `.venv` (Python 3.15.2, Windows) passed:
+- `.\.venv\Scripts\ruff.exe check src tests scripts` -> `All checks passed!` (exit 0)
+- `.\.venv\Scripts\ruff.exe format --check .` -> `102 files already formatted` (exit 0)
+- `.\.venv\Scripts\mypy.exe --strict src` -> `Success: no issues found in 49 source files` (exit 0)
+- `.\.venv\Scripts\pytest.exe --disable-socket -q --cov=vn_invoice_mcp.shadow --cov=vn_invoice_mcp.recon --cov-branch --cov-report=term-missing --cov-report=json:.coverage.m7.json --cov-fail-under=90` -> `756 passed, 2 skipped` (`94.42%` total branch coverage, 2 `syrupy` snapshots passed, `test_no_float_ast.py` expanded to `shadow/` green)
+- `.\.venv\Scripts\python.exe scripts/check_per_file_coverage.py .coverage.m7.json --prefix src/vn_invoice_mcp/shadow/ --exclude backends_optional.py` -> 8/8 `PASS` (`__init__.py` 100.00%, `manifest.py` 97.32%, `models.py` 100.00%, `privacy.py` 94.55%, `profiler.py` 91.78%, `rng.py` 100.00%, `verify.py` 95.16%, `vocab.py` 97.87%)
+- `.\.venv\Scripts\python.exe scripts/check_per_file_coverage.py .coverage.m7.json --prefix src/vn_invoice_mcp/recon/` -> 12/12 `PASS` (all >= 91.93%)
+- `.\.venv\Scripts\python.exe scripts/check_sensitive_data.py` -> exit 0

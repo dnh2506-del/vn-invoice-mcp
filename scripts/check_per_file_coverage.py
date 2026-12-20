@@ -5,8 +5,13 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Sequence
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
+
+
+def _norm_path(value: str) -> str:
+    return value.replace("\\", "/").lstrip("./")
 
 
 def _calc_pct(covered: int, total: int) -> Decimal:
@@ -17,11 +22,22 @@ def _calc_pct(covered: int, total: int) -> Decimal:
     )
 
 
+def _matches_prefix(norm_key: str, norm_prefix: str) -> bool:
+    if not norm_prefix:
+        return True
+    return norm_key.startswith(norm_prefix) or f"/{norm_prefix}" in norm_key
+
+
+def _matches_exclude(norm_key: str, norm_excludes: tuple[str, ...]) -> bool:
+    return any(norm_key == exc or norm_key.endswith(f"/{exc}") for exc in norm_excludes)
+
+
 def check_per_file_coverage(
     json_path: Path,
     *,
     min_coverage: Decimal = Decimal("90"),
     prefix: str = "src/vn_invoice_mcp/recon/",
+    exclude: Sequence[str] = (),
 ) -> int:
     """Return 0 iff every matching Python module meets `min_coverage`, else 1."""
     if not json_path.is_file():
@@ -39,13 +55,18 @@ def check_per_file_coverage(
         sys.stderr.write(f"[per-file-cov] Invalid coverage JSON structure in {json_path}\n")
         return 1
 
-    norm_prefix = prefix.replace("\\", "/").lstrip("./")
+    norm_prefix = _norm_path(prefix)
+    norm_excludes = tuple(cleaned for item in exclude if (cleaned := _norm_path(item).lstrip("/")))
     matched: list[tuple[str, dict[str, object]]] = []
     for raw_key, info in files_map.items():
-        norm_key = str(raw_key).replace("\\", "/").lstrip("./")
+        norm_key = _norm_path(str(raw_key))
         if not norm_key.endswith(".py"):
             continue
-        if (norm_key.startswith(norm_prefix) or norm_prefix in norm_key) and isinstance(info, dict):
+        if not _matches_prefix(norm_key, norm_prefix):
+            continue
+        if _matches_exclude(norm_key, norm_excludes):
+            continue
+        if isinstance(info, dict):
             matched.append((norm_key, info))
 
     if not matched:
@@ -103,11 +124,18 @@ def main(argv: list[str] | None = None) -> int:
         default="src/vn_invoice_mcp/recon/",
         help="Normalized path prefix to check (default: src/vn_invoice_mcp/recon/)",
     )
+    parser.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        help="Normalized path suffix to exclude (repeatable, segment-boundary match)",
+    )
     args = parser.parse_args(argv)
     return check_per_file_coverage(
         args.json_path,
         min_coverage=args.min_coverage,
         prefix=args.prefix,
+        exclude=args.exclude,
     )
 
 

@@ -1,5 +1,101 @@
-"""Privacy-preserving statistical shadow profiler, synthetic generators, and leak verifier."""
+"""Privacy-preserving statistical shadow profiler, manifest utilities, and leak verifier."""
 
 from __future__ import annotations
 
-__all__: list[str] = []
+from vn_invoice_mcp.shadow.manifest import (
+    LEAK_REPORT_FILENAME,
+    MANIFEST_FILENAME,
+    canonical_sqlite_hash,
+    read_shadow_manifest,
+    repack_xlsx_deterministic,
+    save_workbook_deterministic,
+    sha256_bytes,
+    sha256_file,
+    write_shadow_manifest,
+)
+from vn_invoice_mcp.shadow.models import (
+    AmountStats,
+    CharClassProfile,
+    ColumnProfile,
+    ForeignKeyProfile,
+    LeakIssue,
+    LeakReport,
+    RegenCandidate,
+    RelativeDateStats,
+    ShadowManifest,
+    ShadowProfile,
+    TableProfile,
+    XmlStructureProfile,
+)
+from vn_invoice_mcp.shadow.privacy import (
+    FIXED_AMOUNT_BIN_EDGES,
+    ProfileLeakError,
+    RealReference,
+    alias_name,
+    apply_dp_histogram,
+    apply_k_anonymity,
+    classify_column,
+    compute_amount_stats,
+    decimal_div,
+    is_allowlisted_name,
+    is_real_cccd,
+    is_real_mst,
+    normalize,
+    scan_profile_for_leaks,
+    write_profile_json,
+)
+from vn_invoice_mcp.shadow.profiler import profile_sources
+from vn_invoice_mcp.shadow.rng import Rng
+from vn_invoice_mcp.shadow.verify import verify_leak
+from vn_invoice_mcp.shadow.vocab import (
+    MAX_VOCAB_NUMERIC_DIGITS,
+    VOCAB,
+    is_vocab_token,
+    tokenize_text,
+)
+
+__all__ = [
+    "FIXED_AMOUNT_BIN_EDGES",
+    "LEAK_REPORT_FILENAME",
+    "MANIFEST_FILENAME",
+    "MAX_VOCAB_NUMERIC_DIGITS",
+    "VOCAB",
+    "AmountStats",
+    "CharClassProfile",
+    "ColumnProfile",
+    "ForeignKeyProfile",
+    "LeakIssue",
+    "LeakReport",
+    "ProfileLeakError",
+    "RealReference",
+    "RegenCandidate",
+    "RelativeDateStats",
+    "Rng",
+    "ShadowManifest",
+    "ShadowProfile",
+    "TableProfile",
+    "XmlStructureProfile",
+    "alias_name",
+    "apply_dp_histogram",
+    "apply_k_anonymity",
+    "canonical_sqlite_hash",
+    "classify_column",
+    "compute_amount_stats",
+    "decimal_div",
+    "is_allowlisted_name",
+    "is_real_cccd",
+    "is_real_mst",
+    "is_vocab_token",
+    "normalize",
+    "profile_sources",
+    "read_shadow_manifest",
+    "repack_xlsx_deterministic",
+    "save_workbook_deterministic",
+    "scan_profile_for_leaks",
+    "sha256_bytes",
+    "sha256_file",
+    "tokenize_text",
+    "verify_leak",
+    "write_profile_json",
+    "write_shadow_manifest",
+]

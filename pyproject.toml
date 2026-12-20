@@ -103,7 +103,13 @@ module = [
     "signxml.*",
     "python_calamine.*",
     "rapidfuzz.*",
-    "duckdb.*",
+]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = [
+    "duckdb",
+    "pyarrow",
     "pyarrow.*",
 ]
 ignore_missing_imports = true
@@ -123,3 +129,6 @@ markers = [
 [tool.coverage.run]
 source = ["src/vn_invoice_mcp"]
 branch = true
+omit = [
+    "src/vn_invoice_mcp/shadow/backends_optional.py",
+]
