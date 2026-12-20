@@ -664,3 +664,65 @@ def test_reconcile_identical_sibling_rows_two_way_permutation_invariance() -> No
         ]
         assert run_sig == baseline_sig, f"Sibling permutation drift at seed={seed}"
         assert run.summary == baseline.summary
+
+
+@pytest.mark.unit
+def test_reconcile_surplus_b_duplicate_by_hard_key_and_unmatched_group_a() -> None:
+    """Surplus B duplicate by PNR -> R-RED-DUPLICATE; unmatched A group -> R-RED-MISSING-IN-B."""
+    d = date(2026, 7, 15)
+    # Surplus duplicate on side B sharing hard key (PNR) within tol_yellow
+    a_one = Row(
+        source_id="a",
+        ref="a#pnr1",
+        keys={"booking_code": "DUPB99"},
+        row_date=d,
+        amount=Decimal("1500000"),
+    )
+    b_one = a_one.model_copy(update={"source_id": "b", "ref": "b#pnr1"})
+    b_dup = a_one.model_copy(
+        update={"source_id": "b", "ref": "b#pnr2", "amount": Decimal("1501000")}
+    )
+    res_dup_b = reconcile_rows([a_one], [b_one, b_dup])
+    assert any(
+        m.reason_code == ReasonCode.R_RED_DUPLICATE and m.b_ref in {"b#pnr1", "b#pnr2"}
+        for m in res_dup_b.row_matches
+    )
+    assert not any(m.reason_code == ReasonCode.R_RED_MISSING_IN_A for m in res_dup_b.row_matches)
+
+    # Unmatched multi-row group on side A emits RED group match R-RED-MISSING-IN-B
+    mst_a = make_synthetic_mst("5551")
+    mst_b = make_synthetic_mst("5552")
+    ga1 = Row(
+        source_id="a",
+        ref="ga#1",
+        name="Công ty TNHH Nhóm A",
+        keys={"tax_code": mst_a, "invoice_no": "1"},
+        row_date=d,
+        amount=Decimal("3000000"),
+        group_id="grp_only_a",
+    )
+    ga2 = Row(
+        source_id="a",
+        ref="ga#2",
+        name="Công ty TNHH Nhóm A",
+        keys={"tax_code": mst_a, "invoice_no": "2"},
+        row_date=d,
+        amount=Decimal("4000000"),
+        group_id="grp_only_a",
+    )
+    b_other = Row(
+        source_id="b",
+        ref="bo#1",
+        name="Công ty CP Khác Hẳn",
+        keys={"tax_code": mst_b, "invoice_no": "999"},
+        row_date=date(2025, 1, 1),
+        amount=Decimal("99000000"),
+    )
+    res_grp = reconcile_rows([ga1, ga2], [b_other])
+    assert any(
+        g.level == "group"
+        and g.tier == MatchTier.RED
+        and g.reason_code == ReasonCode.R_RED_MISSING_IN_B
+        and g.a_group_id == "grp_only_a"
+        for g in res_grp.group_matches
+    )

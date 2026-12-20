@@ -254,3 +254,182 @@ def test_fuzzy_name_fuzzy_key_low_score_and_no_name_renormalization() -> None:
     s_lo = score_pair(a_lo, b_lo, ReconConfig())
     assert s_lo.tier == MatchTier.RED
     assert s_lo.reason_code == ReasonCode.R_RED_LOW_SCORE
+
+
+@pytest.mark.unit
+def test_scoring_branch_coverage_fx_b_and_fuzzy_invoice_and_missing_fields() -> None:
+    """Cover VND-vs-FX(b), same-FX rate on B, fuzzy invoice O/0, missing amount/date, low PNR."""
+    mst = make_synthetic_mst("4004")
+    d = date(2026, 7, 15)
+
+    # cur_a == "VND" and row_b == "USD" with row_b.fx_rate > 0
+    a_vnd = normalize_row(
+        Row(
+            source_id="a",
+            ref="av",
+            name="Công ty TNHH Delta",
+            keys={"tax_code": mst, "booking_code": "DLT123"},
+            row_date=d,
+            amount=Decimal("2512500"),
+            currency="VND",
+        )
+    )
+    b_usd = normalize_row(
+        Row(
+            source_id="b",
+            ref="bu",
+            name="Công ty TNHH Delta",
+            keys={"tax_code": mst, "booking_code": "DLT123"},
+            row_date=d,
+            amount=Decimal("100.50"),
+            currency="USD",
+            fx_rate=Decimal("25000"),
+        )
+    )
+    s_vnd_usd = score_pair(a_vnd, b_usd)
+    assert s_vnd_usd.tier == MatchTier.GREEN
+    assert s_vnd_usd.candidate.compared_currency == "VND"
+    assert s_vnd_usd.candidate.amount_diff == Decimal("0")
+
+    # Same FX currency where only row_b has fx_rate > 0
+    a_usd_no_fx = normalize_row(
+        Row(
+            source_id="a",
+            ref="au1",
+            name="Công ty TNHH Delta",
+            keys={"tax_code": mst, "booking_code": "FXB123"},
+            row_date=d,
+            amount=Decimal("100.00"),
+            currency="USD",
+        )
+    )
+    b_usd_fx = normalize_row(
+        Row(
+            source_id="b",
+            ref="bu1",
+            name="Công ty TNHH Delta",
+            keys={"tax_code": mst, "booking_code": "FXB123"},
+            row_date=d,
+            amount=Decimal("100.10"),
+            currency="USD",
+            fx_rate=Decimal("25000"),
+        )
+    )
+    s_same_fx = score_pair(a_usd_no_fx, b_usd_fx)
+    assert s_same_fx.tier == MatchTier.YELLOW
+    assert s_same_fx.candidate.compared_currency == "USD"
+    assert s_same_fx.candidate.evidence["diff_vnd"] == "2500"
+
+    # Fuzzy invoice_no OCR confusion (O vs 0) with SAME MST
+    a_inv_fuz_tax = normalize_row(
+        Row(
+            source_id="a",
+            ref="it1",
+            name="Công ty TNHH Delta",
+            keys={"tax_code": mst, "series": "C26TAA", "invoice_no": "1O23"},
+            row_date=d,
+            amount=Decimal("1000000"),
+        )
+    )
+    b_inv_fuz_tax = normalize_row(
+        Row(
+            source_id="b",
+            ref="it2",
+            name="Công ty TNHH Delta",
+            keys={"tax_code": mst, "series": "C26TAA", "invoice_no": "1023"},
+            row_date=d,
+            amount=Decimal("1000000"),
+        )
+    )
+    s_fuz_tax = score_pair(a_inv_fuz_tax, b_inv_fuz_tax)
+    assert s_fuz_tax.candidate.matched_key_kind == "fuzzy_key"
+    assert s_fuz_tax.candidate.key_score == Decimal("0.9")
+    assert s_fuz_tax.same_tax_root is True
+    assert s_fuz_tax.candidate.used_hard_key is False
+
+    # Fuzzy invoice_no OCR confusion (O vs 0) with SAME symbol and NO MST
+    a_inv_fuz_sym = normalize_row(
+        Row(
+            source_id="a",
+            ref="is1",
+            name="Công ty TNHH Delta",
+            keys={"series": "C26TAA", "invoice_no": "1O23"},
+            row_date=d,
+            amount=Decimal("1000000"),
+        )
+    )
+    b_inv_fuz_sym = normalize_row(
+        Row(
+            source_id="b",
+            ref="is2",
+            name="Công ty TNHH Delta",
+            keys={"series": "C26TAA", "invoice_no": "1023"},
+            row_date=d,
+            amount=Decimal("1000000"),
+        )
+    )
+    s_fuz_sym = score_pair(a_inv_fuz_sym, b_inv_fuz_sym)
+    assert s_fuz_sym.candidate.matched_key_kind == "fuzzy_key"
+    assert s_fuz_sym.candidate.key_score == Decimal("0.9")
+    assert s_fuz_sym.same_tax_root is False
+
+    # Exact symbol_invoice hard key without tax_code_root
+    a_sym_hard = normalize_row(
+        Row(
+            source_id="a",
+            ref="sh1",
+            name="Công ty TNHH Delta",
+            keys={"series": "C26TAA", "invoice_no": "500"},
+            row_date=d,
+            amount=Decimal("1000000"),
+        )
+    )
+    b_sym_hard = a_sym_hard.model_copy(update={"source_id": "b", "ref": "sh2"})
+    s_sym_hard = score_pair(a_sym_hard, b_sym_hard)
+    assert s_sym_hard.tier == MatchTier.GREEN
+    assert s_sym_hard.candidate.matched_key_kind == "symbol_invoice"
+
+    # Fuzzy ticket O/0 + multi ticket_nos key_set
+    a_tk = normalize_row(
+        Row(
+            source_id="a",
+            ref="tk1",
+            keys={"ticket_no": "738O000000001", "ticket_nos": "738O000000001|7380000000002"},
+            row_date=d,
+            amount=Decimal("1000000"),
+        )
+    )
+    b_tk = normalize_row(
+        Row(
+            source_id="b",
+            ref="tk2",
+            keys={"ticket_no": "7380000000001"},
+            row_date=d,
+            amount=Decimal("1000000"),
+        )
+    )
+    s_tk = score_pair(a_tk, b_tk)
+    assert s_tk.candidate.matched_key_kind == "fuzzy_key"
+
+    # Missing amount & missing date & low-confidence PNR (pass Row directly to preserve 0.70 conf)
+    a_miss = Row(
+        source_id="a",
+        ref="m1",
+        keys={"booking_code": "LOW123"},
+        key_confidences={"booking_code": Decimal("0.70")},
+        amount=None,
+        row_date=None,
+    )
+    b_miss = Row(
+        source_id="b",
+        ref="m2",
+        keys={"booking_code": "LOW123"},
+        key_confidences={"booking_code": Decimal("0.70")},
+        amount=Decimal("1000000"),
+        row_date=d,
+    )
+    s_miss = score_pair(a_miss, b_miss)
+    assert s_miss.tier == MatchTier.RED
+    assert s_miss.reason_code == ReasonCode.R_RED_AMOUNT_MISMATCH
+    assert s_miss.candidate.used_hard_key is False
+    assert s_miss.candidate.date_diff_days is None

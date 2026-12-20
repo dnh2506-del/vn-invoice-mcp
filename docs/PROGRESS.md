@@ -76,3 +76,12 @@ All M5 checks executed in `.venv` (Python 3.15.2, Windows) passed:
 - `.\.venv\Scripts\mypy.exe --strict src` -> `Success: no issues found in 38 source files` (exit 0)
 - `.\.venv\Scripts\pytest.exe --cov=vn_invoice_mcp.recon --cov-report=term-missing --cov-fail-under=90` -> `701 passed` in `13.20s` (`92.10%` branch coverage on `recon/`, `--disable-socket` active, `test_no_float_ast.py` green, Hypothesis property tests green, `5_000 x 5_000` perf test green, 2 `syrupy` snapshots passed)
 - `.\.venv\Scripts\python.exe scripts\check_sensitive_data.py` -> clean on all M5 new & modified files (exit 0)
+
+### M4–M5 Per-File Branch Coverage Hardening (2026-12-20)
+All checks executed in `.venv` (Python 3.15.2, Windows) passed after adding `scripts/check_per_file_coverage.py`, updating `.gitignore` (`.coverage*`, `coverage*.json`), fixing unreachable `fuzzy_key` ordering in `recon/scoring.py`, and adding targeted M4–M5 branch unit tests:
+- `.\.venv\Scripts\ruff.exe check .` -> `All checks passed!` (exit 0)
+- `.\.venv\Scripts\ruff.exe format --check .` -> `80 files already formatted` (exit 0)
+- `.\.venv\Scripts\mypy.exe --strict src` -> `Success: no issues found in 38 source files` (exit 0)
+- `.\.venv\Scripts\pytest.exe --disable-socket --cov=vn_invoice_mcp.recon --cov-branch --cov-report=term-missing --cov-report=json:.coverage.recon.json --cov-fail-under=90` -> `705 passed` in `13.18s` (`94.92%` total branch coverage, 2 `syrupy` snapshots passed)
+- `.\.venv\Scripts\python.exe scripts\check_per_file_coverage.py .coverage.recon.json` -> all 9 files in `src/vn_invoice_mcp/recon/` `PASS` (`__init__.py` 100.00%, `assign.py` 98.73%, `blocking.py` 95.79%, `engine.py` 92.78%, `extract.py` 97.98%, `normalize.py` 97.51%, `profiles.py` 96.08%, `scoring.py` 96.81%, `sources.py` 91.93%)
+- `.\.venv\Scripts\python.exe scripts\check_sensitive_data.py` -> clean on all staged files (exit 0)

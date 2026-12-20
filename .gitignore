@@ -34,8 +34,8 @@ env/
 .mypy_cache/
 .ruff_cache/
 .hypothesis/
-.coverage
-.coverage.*
+.coverage*
+coverage*.json
 htmlcov/
 coverage.xml
 *.cover

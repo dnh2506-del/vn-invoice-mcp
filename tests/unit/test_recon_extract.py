@@ -185,3 +185,79 @@ def test_extract_from_invoice_and_row_data() -> None:
     empty = extract_from_text("   ", source_field="note")
     assert empty.pnrs == ()
     assert empty.tickets == ()
+
+
+@pytest.mark.unit
+def test_extract_branch_coverage_mapped_airline_and_edge_cases() -> None:
+    """Cover mapped airline full-name/IATA-2char, empty inputs, and rare ticket/itinerary paths."""
+    # Mapped airline full name -> VN (0.95)
+    a_fullname = extract_airline_codes(
+        "Vietnam Airlines", source_field="airline", from_mapped_column=True
+    )
+    assert len(a_fullname) == 1
+    assert a_fullname[0].value == "VN"
+    assert a_fullname[0].confidence == Decimal("0.95")
+
+    # Mapped airline unknown valid 2-char alphanumeric IATA -> 0.85
+    a_twochar = extract_airline_codes("ZZ", source_field="airline", from_mapped_column=True)
+    assert len(a_twochar) == 1
+    assert a_twochar[0].value == "ZZ"
+    assert a_twochar[0].confidence == Decimal("0.85")
+
+    # Mapped airline non-matching long text -> ()
+    assert (
+        extract_airline_codes("Unknown Carrier", source_field="airline", from_mapped_column=True)
+        == ()
+    )
+
+    # Empty / whitespace inputs
+    assert extract_pnrs("   ", source_field="note") == ()
+    assert extract_ticket_numbers("   ", source_field="note") == ()
+    assert extract_itineraries("   ", source_field="note") == ()
+
+    # Medium PNR label with blacklisted word
+    assert extract_pnrs("Ref: TICKET", source_field="note") == ()
+
+    # Ticket mapped column fallback to free-text extraction
+    t_fb = extract_ticket_numbers(
+        "So ve 738-9900000004", source_field="ticket_no", from_mapped_column=True
+    )
+    assert len(t_fb) == 1
+    assert t_fb[0].value == "7389900000004"
+
+    # Labelled 13-digit ticket (0.98) and unknown-prefix 13-digit ticket (0.80)
+    t_lbl13 = extract_ticket_numbers("Số vé: 7389900000005", source_field="note")
+    assert t_lbl13[0].value == "7389900000005"
+    assert t_lbl13[0].confidence == Decimal("0.98")
+
+    t_unk13 = extract_ticket_numbers("1112223334445", source_field="note")
+    assert t_unk13[0].value == "1112223334445"
+    assert t_unk13[0].confidence == Decimal("0.80")
+
+    # Overlapping 3-4-6 and 3-10 patterns (already consumed span skipped cleanly)
+    t_sep = extract_ticket_numbers("978-1234-567890", source_field="note")
+    assert len(t_sep) == 1
+    assert t_sep[0].value == "9781234567890"
+
+    # Itinerary: labelled invalid legs, non-VN space/concat without aviation context
+    assert extract_itineraries("Hành trình: xxx-yyy", source_field="desc") == ()
+    assert extract_itineraries("JFK LAX", source_field="desc") == ()
+    assert extract_itineraries("JFKLAX", source_field="desc") == ()
+
+    # Lowercase flight number with explicit label
+    a_flt_lbl = extract_airline_codes("Chuyến bay: vn215", source_field="desc")
+    assert len(a_flt_lbl) == 1
+    assert a_flt_lbl[0].value == "VN"
+    assert a_flt_lbl[0].confidence == Decimal("0.95")
+
+    # Ticket prefix not mapped to any airline
+    a_unk_tkt = extract_airline_codes("", source_field="desc", tickets=t_unk13)
+    assert a_unk_tkt == ()
+
+    # Duplicate value tie-breaking in dedupe preserves higher confidence / lexicographic source
+    bundle = extract_from_row_data(
+        {"description": "PNR: ABC123", "note": "PNR: ABC123"},
+        {"ticket_no": "9991112223334"},
+    )
+    assert len(bundle.pnrs) == 1
+    assert bundle.pnrs[0].source_field == "description"

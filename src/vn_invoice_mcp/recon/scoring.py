@@ -306,9 +306,6 @@ def _evaluate_keys(
     ):
         return (_ONE, True, "symbol_invoice", same_tax)
 
-    if same_tax:
-        return (_ONE, False, "tax_code_root", True)
-
     fuzzy_tickets_a = {norm_code_fuzzy(t) for t in tickets_a}
     fuzzy_tickets_b = {norm_code_fuzzy(t) for t in tickets_b}
     if fuzzy_tickets_a & fuzzy_tickets_b:
@@ -324,6 +321,9 @@ def _evaluate_keys(
             return (_FUZZY_KEY_SCORE, False, "fuzzy_key", True)
         if sym_a and sym_b and sym_a == sym_b and no_tax_conflict and no_tpl_conflict:
             return (_FUZZY_KEY_SCORE, False, "fuzzy_key", same_tax)
+
+    if same_tax:
+        return (_ONE, False, "tax_code_root", True)
 
     return (_ZERO, False, None, same_tax)
 

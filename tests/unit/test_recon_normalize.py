@@ -209,3 +209,57 @@ def test_detect_adjustment_direction_variants_and_boilerplate() -> None:
         )
         == "unknown"
     )
+
+
+@pytest.mark.unit
+def test_normalize_branch_coverage_edge_cases() -> None:
+    """Cover template prefix fallback, multi-PNR/ticket bundles, raw fx_rate, and empty Invoice."""
+    # Whitespace/punctuation-only & boilerplate-only texts
+    assert detect_adjustment_direction(["   ", "---", "Điều chỉnh tăng/giảm"]) == "unknown"
+
+    # Template code prefix stripping fallback
+    assert normalize_invoice_symbol("01C26TAA", template_code="01") == "C26TAA"
+
+    # Non-summary row without keys
+    plain = Row(source_id="a", ref="p1", name="Khách hàng lẻ", amount=Decimal("50000"))
+    assert is_summary_row(plain) is False
+
+    # Multiple PNRs and tickets extracted from a single row + raw ty_gia fx_rate
+    multi = normalize_row(
+        Row(
+            source_id="a",
+            ref="m1",
+            keys={"booking_code": "CUSTOM"},
+            raw={
+                "description": "PNR: ABC123 Booking: XYZ789 Số vé: 738-9900000001 978-9900000002",
+                "ty_gia": "25000",
+            },
+            currency="USD",
+            amount=Decimal("100"),
+        )
+    )
+    assert "booking_codes" in multi.keys
+    assert "ticket_nos" in multi.keys
+    assert multi.fx_rate == Decimal("25000")
+
+    # Mapped PNR without confidence defaults to 1.00
+    mapped_pnr = normalize_row(Row(source_id="a", ref="mp1", keys={"booking_code": "ZZZ999"}))
+    assert mapped_pnr.key_confidences["booking_code"] == Decimal("1.00")
+
+    # Minimal empty Invoice (missing seller/buyer/number/series/template/lines)
+    empty_inv = Invoice(file="empty.xml")
+    empty_rows = normalize_invoice(empty_inv)
+    assert len(empty_rows) == 1
+    assert empty_rows[0].tax_code_root is None
+    assert empty_rows[0].invoice_no_norm is None
+
+    # Line granularity with code and empty description
+    inv_code = Invoice(
+        file="code.xml",
+        seller=Party(name="Công ty TNHH Code", tax_code=make_synthetic_mst("9191")),
+        lines=(LineItem(line_no=1, nature=LineNature.NORMAL, code="ITEM1", amount=Decimal("100")),),
+        total_payable=Decimal("100"),
+    )
+    line_rows = normalize_invoice(inv_code, granularity="line")
+    assert len(line_rows) == 1
+    assert line_rows[0].raw["line_code"] == "ITEM1"
