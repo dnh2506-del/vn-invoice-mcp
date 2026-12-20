@@ -5,9 +5,11 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from vn_invoice_mcp.models.finding import Finding
 from vn_invoice_mcp.models.invoice import OptionalStrictDecimal, StrictDecimal
 
 
@@ -48,6 +50,23 @@ class ReasonCode(StrEnum):
     R_RED_LOW_SCORE = "R-RED-LOW-SCORE"
 
 
+class ExtractedKey(BaseModel):
+    """Immutable extracted domain key (PNR, ticket, itinerary, airline) with confidence."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    value: str
+    confidence: StrictDecimal
+    source_field: str
+    kind: str = ""
+
+    @model_validator(mode="after")
+    def _validate_confidence(self) -> ExtractedKey:
+        if self.confidence < Decimal("0") or self.confidence > Decimal("1"):
+            raise ValueError("confidence must be within [0, 1]")
+        return self
+
+
 class Row(BaseModel):
     """Normalized record from XML or Excel/CSV ready for 3-tier reconciliation."""
 
@@ -57,13 +76,19 @@ class Row(BaseModel):
     source_role: SourceRole | str = SourceRole.GENERIC
     ref: str
     keys: dict[str, str] = Field(default_factory=dict)
+    key_confidences: dict[str, StrictDecimal] = Field(default_factory=dict)
+    tax_code_root: str | None = None
+    invoice_no_norm: str | None = None
+    symbol_norm: str | None = None
     name: str | None = None
     name_core: str | None = None
     legal_form: str | None = None
     row_date: date | None = None
     amount: OptionalStrictDecimal = None
     currency: str = "VND"
+    fx_rate: OptionalStrictDecimal = None
     group_id: str | None = None
+    is_summary: bool = False
     raw: dict[str, str] = Field(default_factory=dict)
 
 
@@ -82,10 +107,14 @@ class CandidateScore(BaseModel):
     amount_score: StrictDecimal
     date_score: StrictDecimal
     total_score: StrictDecimal
-    amount_diff: StrictDecimal
+    amount_diff: OptionalStrictDecimal = None
     date_diff_days: int | None = None
     used_hard_key: bool = False
     legal_form_diff: bool = False
+    matched_key_kind: str | None = None
+    currency_mismatch: bool = False
+    compared_currency: str | None = None
+    evidence: dict[str, str] = Field(default_factory=dict)
 
 
 class MatchResult(BaseModel):
@@ -106,6 +135,11 @@ class MatchResult(BaseModel):
     date_diff_days: int | None = None
     score: StrictDecimal = Decimal("0")
     alternatives: tuple[CandidateScore, ...] = ()
+    evidence: dict[str, str] = Field(default_factory=dict)
+    level: Literal["row", "group"] = "row"
+    a_group_id: str | None = None
+    b_group_id: str | None = None
+    currency: str = "VND"
 
 
 class AuditToleranceConfig(BaseModel):
@@ -182,9 +216,18 @@ class ReconConfig(BaseModel):
     date_tol_days: int = 3
     green_min_score: StrictDecimal = Decimal("95")
     yellow_min_score: StrictDecimal = Decimal("70")
+    min_match_score: StrictDecimal = Decimal("50")
     multi_candidate_gap: StrictDecimal = Decimal("5")
     name_green_threshold: StrictDecimal = Decimal("0.97")
     legal_form_penalty: StrictDecimal = Decimal("0.10")
+    amount_bucket_step_vnd: StrictDecimal = Decimal("5000")
+    max_name_token_bucket: int = 50
+    max_tax_bucket_pairs: int = 10_000
+    hungarian_max_component_size: int = 12
+    max_alternatives: int = 3
+    pnr_hard_key_min_confidence: StrictDecimal = Decimal("0.85")
+    fx_decimals: int = 2
+    reconcile_groups: bool = True
     weights_with_key: ReconWeightsWithKey = Field(default_factory=ReconWeightsWithKey)
     weights_without_key: ReconWeightsWithoutKey = Field(default_factory=ReconWeightsWithoutKey)
 
@@ -198,4 +241,57 @@ class ReconConfig(BaseModel):
             raise ValueError("date_tol_days must be >= date_tol_green_days >= 0")
         if self.yellow_min_score > self.green_min_score:
             raise ValueError("yellow_min_score must be <= green_min_score")
+        if self.min_match_score < Decimal("0") or self.min_match_score > self.yellow_min_score:
+            raise ValueError("min_match_score must be in [0, yellow_min_score]")
+        if self.amount_bucket_step_vnd <= Decimal("0"):
+            raise ValueError("amount_bucket_step_vnd must be > 0")
+        if self.max_name_token_bucket < 1:
+            raise ValueError("max_name_token_bucket must be >= 1")
+        if self.max_tax_bucket_pairs < 1:
+            raise ValueError("max_tax_bucket_pairs must be >= 1")
+        if self.hungarian_max_component_size < 1:
+            raise ValueError("hungarian_max_component_size must be >= 1")
+        if self.max_alternatives < 0:
+            raise ValueError("max_alternatives must be >= 0")
+        if self.pnr_hard_key_min_confidence < Decimal(
+            "0"
+        ) or self.pnr_hard_key_min_confidence > Decimal("1"):
+            raise ValueError("pnr_hard_key_min_confidence must be in [0, 1]")
+        if self.fx_decimals < 0:
+            raise ValueError("fx_decimals must be >= 0")
         return self
+
+
+class ReconSummary(BaseModel):
+    """Aggregate metrics for a completed reconciliation run."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    rows_a_count: int = 0
+    rows_b_count: int = 0
+    skipped_summary_a: int = 0
+    skipped_summary_b: int = 0
+    excluded_replaced_a: int = 0
+    excluded_replaced_b: int = 0
+    green_count: int = 0
+    yellow_count: int = 0
+    red_count: int = 0
+    group_green_count: int = 0
+    group_yellow_count: int = 0
+    group_red_count: int = 0
+    total_amount_a: StrictDecimal = Decimal("0")
+    total_amount_b: StrictDecimal = Decimal("0")
+    total_diff: StrictDecimal = Decimal("0")
+    candidate_pairs_evaluated: int = 0
+
+
+class ReconResult(BaseModel):
+    """Complete deterministic output of the 3-tier reconciliation engine."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    row_matches: tuple[MatchResult, ...] = ()
+    group_matches: tuple[MatchResult, ...] = ()
+    findings: tuple[Finding, ...] = ()
+    summary: ReconSummary = Field(default_factory=ReconSummary)
+    config: ReconConfig = Field(default_factory=ReconConfig)
