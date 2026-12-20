@@ -40,6 +40,13 @@ AUDIT_OUTPUT_FILENAMES: dict[str, str] = {
     "csv": "audit.csv",
 }
 
+RECON_OUTPUT_FILENAMES: dict[str, str] = {
+    "xlsx": "recon_report.xlsx",
+    "json": "recon.json",
+    "md": "recon.md",
+    "csv": "recon.csv",
+}
+
 _FILL_HEADER = PatternFill(start_color="1F4E78", end_color="1F4E78", fill_type="solid")
 _FONT_HEADER = Font(bold=True, color="FFFFFF")
 _FONT_TITLE = Font(bold=True, size=13, color="1F4E78")
@@ -457,6 +464,7 @@ def write_parse_reports(
 __all__ = [
     "AUDIT_OUTPUT_FILENAMES",
     "PARSE_OUTPUT_FILENAMES",
+    "RECON_OUTPUT_FILENAMES",
     "SUPPORTED_FORMATS",
     "parse_formats",
     "render_parse_csv",

@@ -20,7 +20,7 @@ import json
 import numbers
 import zipfile
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -67,6 +67,10 @@ SUPPORTED_REPORT_FORMATS: frozenset[str] = frozenset({"xlsx", "json", "md", "csv
 _ZERO = Decimal("0")
 _HUNDRED = Decimal("100")
 _FIXED_WORKBOOK_TS = datetime(2026, 1, 1, 0, 0, 0)
+_DEFAULT_CREATED_AT = "N/A (deterministic)"
+_STATE_TOKEN_KEY = "state_token"
+_KEYWORDS_PREFIX = "vn-invoice-mcp"
+_FX_COL_LETTERS: tuple[str, ...] = ("Q", "R", "S", "T")
 _MAX_REVIEW_FILE_BYTES = 50 * 1024 * 1024
 _MAX_REVIEW_UNCOMPRESSED_BYTES = 200 * 1024 * 1024
 _MAX_REVIEW_ZIP_ENTRIES = 2_000
@@ -208,7 +212,7 @@ def _auto_fit_columns(
     *,
     max_col: int,
     min_width: int = 10,
-    max_width: int = 44,
+    max_width: int = 48,
 ) -> None:
     """Auto-fit columns strictly within `1..max_col` using integer arithmetic only."""
     for col_idx in range(1, max_col + 1):
@@ -220,13 +224,36 @@ def _auto_fit_columns(
             text = str(val)
             if text.startswith("="):
                 continue
-            candidate = len(text) + 3
+            # Add +4 extra padding on header row so AutoFilter arrow never overlaps text.
+            pad = 7 if row_idx == 1 else 3
+            candidate = len(text) + pad
             if candidate > max_width:
                 longest = max_width
                 break
             if candidate > longest:
                 longest = candidate
         ws.column_dimensions[get_column_letter(col_idx)].width = longest
+
+
+def _upsert_keyword_token(existing: str | None, key: str, value: str) -> str:
+    """Insert or replace `key=value` inside semicolon-delimited workbook keywords."""
+    raw_parts = [part.strip() for part in (existing or "").split(";") if part.strip()]
+    prefix = f"{key}="
+    kept = [part for part in raw_parts if not part.startswith(prefix)]
+    if not kept:
+        kept.append(_KEYWORDS_PREFIX)
+    kept.append(f"{prefix}{value}")
+    return ";".join(kept)
+
+
+def _extract_keyword_token(keywords: str | None, key: str) -> str:
+    """Extract `value` for `key=value` from semicolon-delimited workbook keywords."""
+    prefix = f"{key}="
+    for part in (keywords or "").split(";"):
+        cleaned = part.strip()
+        if cleaned.startswith(prefix):
+            return cleaned[len(prefix) :].strip()
+    return ""
 
 
 def _primary_key_display(row_a: Row | None, row_b: Row | None) -> tuple[str, str]:
@@ -533,6 +560,7 @@ def _write_tier_sheet(
     *,
     review_sheet: bool,
     log_sheet_name: str,
+    hide_fx_cols: bool = False,
 ) -> None:
     headers = list(_BASE_HEADERS)
     if tier == MatchTier.YELLOW:
@@ -609,6 +637,14 @@ def _write_tier_sheet(
     ws.auto_filter.ref = f"A1:{last_col}{max(ws.max_row, 1)}"
     _auto_fit_columns(ws, max_col=len(headers))
 
+    for col_letter in _FX_COL_LETTERS:
+        dim = ws.column_dimensions[col_letter]
+        if hide_fx_cols:
+            dim.hidden = True
+            dim.outline_level = 1
+        else:
+            dim.hidden = False
+
     if tier == MatchTier.YELLOW and review_sheet and len(rows) > 0:
         end_row = 1 + len(rows)
         dv = DataValidation(
@@ -661,6 +697,8 @@ def _write_log_sheet(
     result: ReconResult,
     *,
     review_sheet: bool,
+    source_logs: Sequence[Mapping[str, str]] = (),
+    state_token: str = "",
 ) -> None:
     ws.append(list(_LOG_HEADERS))
     _style_header_row(ws, 1, len(_LOG_HEADERS))
@@ -673,6 +711,16 @@ def _write_log_sheet(
                 "",
                 _safe_str(result.source_metadata[meta_key]),
                 _safe_str(result.source_metadata[meta_key]),
+            ]
+        )
+    for log_entry in source_logs:
+        ws.append(
+            [
+                _safe_str(log_entry.get("kind", "SOURCE")),
+                _safe_str(log_entry.get("code", "")),
+                _safe_str(log_entry.get("ref", "")),
+                _safe_str(log_entry.get("detail_vi", log_entry.get("detail", ""))),
+                _safe_str(log_entry.get("detail_en", log_entry.get("detail", ""))),
             ]
         )
     if result.summary.skipped_summary_a > 0:
@@ -725,6 +773,10 @@ def _write_log_sheet(
         ws["Z1"] = "Danh sách quyết định"
         for offset, choice in enumerate(_REVIEW_CHOICES, start=2):
             ws.cell(row=offset, column=26, value=choice)
+        if state_token:
+            token_cell = ws["Z5"]
+            token_cell.value = state_token
+            token_cell.number_format = "@"
         ws.column_dimensions["Z"].hidden = True
 
 
@@ -818,25 +870,27 @@ def _write_summary_sheet(
     ws.cell(row=exp_start + 1, column=3, value="Số mục")
     _style_header_row(ws, exp_start + 1, 3)
 
-    exp_rows: list[tuple[str, Decimal, int]] = [
+    exp_rows: list[tuple[str, Decimal, int | str]] = [
         ("Tổng A hiệu lực", diff.total_a, result.summary.rows_a_count),
         ("Tổng B hiệu lực", diff.total_b, result.summary.rows_b_count),
-        ("Chênh lệch tổng (A - B)", diff.total_diff, 0),
+        ("Chênh lệch tổng (A - B)", diff.total_diff, "-"),
         ("Δ các cặp 1-1 hiệu lực", diff.pair_deltas_sum, len(diff.pair_deltas)),
         ("Δ các cụm nhóm G- hiệu lực", diff.group_deltas_sum, len(diff.group_deltas)),
         ("Thiếu ở B (+)", diff.missing_in_b_sum, len(diff.missing_in_b)),
         ("Trùng ở A (+)", diff.duplicate_in_a_sum, len(diff.duplicate_in_a)),
         ("Thiếu ở A (−)", -diff.missing_in_a_sum, len(diff.missing_in_a)),
         ("Trùng ở B (−)", -diff.duplicate_in_b_sum, len(diff.duplicate_in_b)),
-        ("Tổng đã giải thích", diff.explained_diff, 0),
-        ("Phần dư chưa giải thích", diff.unexplained_residual, 0),
+        ("Tổng đã giải thích", diff.explained_diff, "-"),
+        ("Phần dư chưa giải thích", diff.unexplained_residual, "-"),
     ]
     cur_r = exp_start + 2
     for label, val, cnt in exp_rows:
         ws.cell(row=cur_r, column=1, value=label)
         c_val = ws.cell(row=cur_r, column=2, value=_excel_numeric(val))
         c_val.number_format = _MONEY_FMT_VND
-        ws.cell(row=cur_r, column=3, value=cnt)
+        c_cnt = ws.cell(row=cur_r, column=3, value=cnt)
+        if cnt == "-":
+            c_cnt.alignment = Alignment(horizontal="center")
         cur_r += 1
     ws.cell(row=cur_r, column=1, value="Đã giải thích đầy đủ")
     ws.cell(row=cur_r, column=2, value="Có" if diff.is_fully_explained else "Không")
@@ -937,19 +991,37 @@ def build_recon_workbook(
     review_sheet: bool = False,
     audit_findings: Sequence[Finding] = (),
     generated_at: str | None = None,
+    created_at: str | None = None,
+    source_logs: Sequence[Mapping[str, str]] = (),
 ) -> openpyxl.Workbook:
     """Build the 6-sheet Excel reconciliation workbook with live formulas & optional review UI."""
     resolved_diff = diff if diff is not None else explain_diff(result)
     input_hash = compute_result_input_hash(result)
+    effective_created_at = (
+        created_at
+        if created_at is not None
+        else (generated_at if generated_at is not None else _DEFAULT_CREATED_AT)
+    )
 
     display_rows = _build_display_rows(result)
     green_rows = [r for r in display_rows if r.tier == MatchTier.GREEN]
     yellow_rows = [r for r in display_rows if r.tier == MatchTier.YELLOW]
     red_rows = [r for r in display_rows if r.tier == MatchTier.RED]
+    all_vnd = not any(
+        (r.cur_a and r.cur_a.strip().upper() != "VND")
+        or (r.cur_b and r.cur_b.strip().upper() != "VND")
+        for r in display_rows
+    )
 
     wb = openpyxl.Workbook()
     wb.properties.created = _FIXED_WORKBOOK_TS
     wb.properties.modified = _FIXED_WORKBOOK_TS
+    if review_sheet:
+        wb.properties.keywords = _upsert_keyword_token(
+            wb.properties.keywords,
+            _STATE_TOKEN_KEY,
+            input_hash,
+        )
     wb.calculation.fullCalcOnLoad = True
 
     ws_sum = wb.active
@@ -970,10 +1042,15 @@ def build_recon_workbook(
         red_rows=len(red_rows),
         input_hash=input_hash,
         review_sheet=review_sheet,
-        generated_at=generated_at,
+        generated_at=effective_created_at,
     )
     _write_tier_sheet(
-        ws_green, MatchTier.GREEN, green_rows, review_sheet=False, log_sheet_name=_SHEET_LOG
+        ws_green,
+        MatchTier.GREEN,
+        green_rows,
+        review_sheet=False,
+        log_sheet_name=_SHEET_LOG,
+        hide_fx_cols=all_vnd,
     )
     _write_tier_sheet(
         ws_yellow,
@@ -981,12 +1058,24 @@ def build_recon_workbook(
         yellow_rows,
         review_sheet=review_sheet,
         log_sheet_name=_SHEET_LOG,
+        hide_fx_cols=all_vnd,
     )
     _write_tier_sheet(
-        ws_red, MatchTier.RED, red_rows, review_sheet=False, log_sheet_name=_SHEET_LOG
+        ws_red,
+        MatchTier.RED,
+        red_rows,
+        review_sheet=False,
+        log_sheet_name=_SHEET_LOG,
+        hide_fx_cols=all_vnd,
     )
     _write_audit_sheet(ws_audit, result, audit_findings)
-    _write_log_sheet(ws_log, result, review_sheet=review_sheet)
+    _write_log_sheet(
+        ws_log,
+        result,
+        review_sheet=review_sheet,
+        source_logs=source_logs,
+        state_token=input_hash,
+    )
     return wb
 
 
@@ -1139,6 +1228,8 @@ def write_recon_xlsx(
     review_sheet: bool = False,
     audit_findings: Sequence[Finding] = (),
     generated_at: str | None = None,
+    created_at: str | None = None,
+    source_logs: Sequence[Mapping[str, str]] = (),
 ) -> Path:
     """Write the 6-sheet Excel reconciliation workbook to `path`."""
     target = Path(path)
@@ -1149,6 +1240,8 @@ def write_recon_xlsx(
         review_sheet=review_sheet,
         audit_findings=audit_findings,
         generated_at=generated_at,
+        created_at=created_at,
+        source_logs=source_logs,
     )
     try:
         wb.save(target)
@@ -1207,6 +1300,8 @@ def write_recon_reports(
     review_sheet: bool = False,
     audit_findings: Sequence[Finding] = (),
     generated_at: str | None = None,
+    created_at: str | None = None,
+    source_logs: Sequence[Mapping[str, str]] = (),
 ) -> dict[str, Path]:
     """Write requested reconciliation report formats into `out_dir`."""
     target_dir = Path(out_dir)
@@ -1225,6 +1320,8 @@ def write_recon_reports(
                 review_sheet=review_sheet,
                 audit_findings=audit_findings,
                 generated_at=generated_at,
+                created_at=created_at,
+                source_logs=source_logs,
             )
         elif fmt == "json":
             written["json"] = write_recon_json(
@@ -1279,6 +1376,58 @@ def _extract_input_hash_from_summary(ws: Worksheet) -> str:
         if normalize_text(label) == normalize_text(_INPUT_HASH_LABEL):
             return strip_spreadsheet_escape(_cell_to_text(ws.cell(row=row_idx, column=2).value))
     return ""
+
+
+def extract_review_state_tokens(wb: openpyxl.Workbook) -> dict[str, str]:
+    """Collect present `state_token` values from `Nhật ký!Z5`, keywords, and `Tổng hợp!B3`."""
+    found: dict[str, str] = {}
+    if _SHEET_LOG in wb.sheetnames:
+        z5_val = strip_spreadsheet_escape(_cell_to_text(wb[_SHEET_LOG]["Z5"].value))
+        if z5_val:
+            found["z5"] = z5_val
+    kw_val = _extract_keyword_token(wb.properties.keywords, _STATE_TOKEN_KEY)
+    if kw_val:
+        found["keywords"] = kw_val
+    if _SHEET_SUMMARY in wb.sheetnames:
+        b3_val = _extract_input_hash_from_summary(wb[_SHEET_SUMMARY])
+        if b3_val:
+            found["summary_b3"] = b3_val
+    return found
+
+
+def verify_review_tokens_against(
+    wb: openpyxl.Workbook,
+    expected_token: str,
+) -> tuple[bool, dict[str, str], str]:
+    """Verify every present token across (`Z5`, `keywords`, `B3`) matches `expected_token`."""
+    found = extract_review_state_tokens(wb)
+    if not found:
+        return False, found, "missing_state_token"
+    for source_name, token_val in sorted(found.items()):
+        if token_val != expected_token:
+            return False, found, f"state_token_mismatch:{source_name}"
+    return True, found, ""
+
+
+def verify_review_xlsx_state_token(
+    xlsx_path: str | Path,
+    expected_token: str,
+) -> tuple[bool, str]:
+    """Safely open a reviewed `.xlsx` and verify all present `state_token` locations match."""
+    path = Path(xlsx_path)
+    zip_err = _validate_review_xlsx_zip(path)
+    if zip_err is not None:
+        return False, zip_err
+    wb: openpyxl.Workbook | None = None
+    try:
+        wb = openpyxl.load_workbook(path, data_only=False, read_only=False, keep_links=False)
+        ok, _, reason = verify_review_tokens_against(wb, expected_token)
+        return ok, reason
+    except (OSError, zipfile.BadZipFile, KeyError, ValueError) as exc:
+        return False, str(exc)
+    finally:
+        if wb is not None:
+            wb.close()
 
 
 def _header_col_map(ws: Worksheet) -> dict[str, int]:
@@ -1416,7 +1565,13 @@ def apply_review(
     wb: openpyxl.Workbook | None = None
     try:
         wb = openpyxl.load_workbook(path, data_only=False, read_only=False, keep_links=False)
-        if _SHEET_SUMMARY not in wb.sheetnames:
+        tokens_ok, found_tokens, token_reason = verify_review_tokens_against(wb, expected_hash)
+        if not tokens_ok:
+            ev_tokens: dict[str, str] = {
+                "expected_hash": expected_hash,
+                "reason": token_reason,
+                **{f"token_{k}": v for k, v in sorted(found_tokens.items())},
+            }
             return recon_result.model_copy(
                 update={
                     "findings": (
@@ -1424,21 +1579,7 @@ def apply_review(
                         build_finding(
                             "RV01_REVIEW_HASH_MISMATCH",
                             source_ref=str(path),
-                            evidence={"reason": "missing_summary_sheet"},
-                        ),
-                    )
-                }
-            )
-        file_hash = _extract_input_hash_from_summary(wb[_SHEET_SUMMARY])
-        if not file_hash or file_hash != expected_hash:
-            return recon_result.model_copy(
-                update={
-                    "findings": (
-                        *recon_result.findings,
-                        build_finding(
-                            "RV01_REVIEW_HASH_MISMATCH",
-                            source_ref=str(path),
-                            evidence={"expected_hash": expected_hash, "file_hash": file_hash},
+                            evidence=ev_tokens,
                         ),
                     )
                 }
@@ -1987,12 +2128,15 @@ __all__ = [
     "ReportFormat",
     "apply_review",
     "build_recon_workbook",
+    "extract_review_state_tokens",
     "load_recon_json",
     "q",
     "read_recon_json",
     "render_recon_csv",
     "render_recon_json",
     "render_recon_markdown",
+    "verify_review_tokens_against",
+    "verify_review_xlsx_state_token",
     "write_recon_csv",
     "write_recon_json",
     "write_recon_markdown",

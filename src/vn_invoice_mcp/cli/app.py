@@ -12,6 +12,8 @@ from vn_invoice_mcp.cli.audit_cmd import audit_command
 from vn_invoice_mcp.cli.exit_codes import EXIT_FINDINGS, EXIT_INTERRUPTED, EXIT_OK
 from vn_invoice_mcp.cli.output import configure_windows_utf8, emit_json
 from vn_invoice_mcp.cli.parse_cmd import parse_command
+from vn_invoice_mcp.cli.profile_cmd import profile_app
+from vn_invoice_mcp.cli.recon_cmd import recon_app
 
 app = typer.Typer(
     name="vninv",
@@ -63,6 +65,8 @@ app.command(
     "audit",
     help="Kiểm toán toán học và tuân thủ A001-A020 cho lô hóa đơn điện tử.",
 )(audit_command)
+app.add_typer(recon_app, name="recon")
+app.add_typer(profile_app, name="profile")
 
 
 def main(argv: Sequence[str] | None = None) -> int:

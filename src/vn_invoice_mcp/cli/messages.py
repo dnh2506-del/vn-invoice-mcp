@@ -105,6 +105,76 @@ CLI_MESSAGES: dict[str, tuple[str, str]] = {
     "lbl_total_payable_vnd": ("Tổng thanh toán hiệu lực (VND)", "Active total payable (VND)"),
     "lbl_out_dir": ("Thư mục xuất", "Output directory"),
     "lbl_written_files": ("File đã ghi", "Written files"),
+    "err_recon_missing_ab": (
+        "Lệnh `vninv recon` bắt buộc truyền cả --a và --b.",
+        "`vninv recon` requires both --a and --b.",
+    ),
+    "err_recon_review_needs_out": (
+        "Bật --review-sheet bắt buộc phải truyền --out DIR.",
+        "--review-sheet requires --out DIR.",
+    ),
+    "err_recon_state_invalid": (
+        "File trạng thái recon_state.json không hợp lệ ({detail}).",
+        "Invalid recon_state.json file ({detail}).",
+    ),
+    "err_recon_state_missing": (
+        "Không tìm thấy file trạng thái: '{path}'.",
+        "State file not found: '{path}'.",
+    ),
+    "err_recon_state_mismatch": (
+        "Mã state_token trong báo cáo .xlsx không khớp hoặc thiếu so với recon_state.json "
+        "({detail}).",
+        "Report .xlsx state_token is missing or does not match recon_state.json ({detail}).",
+    ),
+    "err_recon_review_failed": (
+        "Không thể áp dụng kết quả duyệt ({detail}).",
+        "Failed to apply review decisions ({detail}).",
+    ),
+    "err_profile_exists": (
+        "File profile '{path}' đã tồn tại. Dùng --overwrite để ghi đè.",
+        "Profile file '{path}' already exists. Use --overwrite to replace it.",
+    ),
+    "err_source_no_profile": (
+        "Không thể tự suy ra profile cột cho file '{path}'. Hãy truyền --profile-a/--profile-b.",
+        "Could not infer column profile for '{path}'. Please pass --profile-a/--profile-b.",
+    ),
+    "recon_ok": (
+        "Hoàn tất đối soát: Xanh={green}, Vàng={yellow}, Đỏ={red}.",
+        "Reconciliation complete: GREEN={green}, YELLOW={yellow}, RED={red}.",
+    ),
+    "apply_review_ok": (
+        "Đã áp dụng duyệt tay: Xanh={green}, Vàng={yellow}, Đỏ={red}.",
+        "Applied review decisions: GREEN={green}, YELLOW={yellow}, RED={red}.",
+    ),
+    "profile_inspect_ok": (
+        "Đã kiểm tra bố cục nguồn ({role}): {mapped} cột khớp.",
+        "Inspected source layout ({role}): {mapped} mapped column(s).",
+    ),
+    "title_recon_summary": (
+        "Tóm tắt đối soát 3 màu",
+        "3-Color Reconciliation Summary",
+    ),
+    "title_apply_review_summary": (
+        "Tóm tắt sau áp dụng duyệt tay",
+        "Post-Review Reconciliation Summary",
+    ),
+    "title_profile_summary": (
+        "Tóm tắt kiểm tra bố cục bảng tính",
+        "Spreadsheet Layout Inspection",
+    ),
+    "lbl_green": ("Xanh (GREEN)", "GREEN"),
+    "lbl_yellow": ("Vàng (YELLOW)", "YELLOW"),
+    "lbl_red": ("Đỏ (RED)", "RED"),
+    "lbl_total_a": ("Tổng A hiệu lực (VND)", "Active total A (VND)"),
+    "lbl_total_b": ("Tổng B hiệu lực (VND)", "Active total B (VND)"),
+    "lbl_total_diff": ("Chênh lệch (A - B) (VND)", "Total diff (A - B) (VND)"),
+    "lbl_unexplained": ("Phần dư chưa giải thích (VND)", "Unexplained residual (VND)"),
+    "lbl_state_file": ("File trạng thái", "State file"),
+    "lbl_role": ("Vai trò suy luận", "Inferred role"),
+    "lbl_sheet": ("Sheet đã chọn", "Selected sheet"),
+    "lbl_header_row": ("Dòng tiêu đề", "Header row"),
+    "lbl_columns_mapped": ("Số cột khớp", "Mapped columns"),
+    "lbl_profile_written": ("File profile đã ghi", "Profile file written"),
 }
 
 

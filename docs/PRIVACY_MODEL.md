@@ -24,3 +24,8 @@
 3. Run `verify_fidelity` to verify statistical utility against `profile.json`.
 4. Publish **only** via `publish_examples(shadow_dir, examples_dir, leak_report_path)` into an empty or non-existent target directory.
 5. Run `scripts/check_sensitive_data.py` before committing anything under `examples/shadow_demo/`.
+
+## 4. `recon-pair` Output & Minimal `profile.json`
+- `generate_recon_pair` (`vninv shadow generate recon-pair`) always writes `profile.json` with `alias_columns: false` so canonical structural column headers from `recon/profiles.py` (`DEFAULT_FIELD_CATALOG`) remain intact for automatic M4-M6 reconciliation column mapping.
+- Only structural header names are preserved; all XML and Excel cell values are 100% synthetic and pass through the leak gate (`write_profile_json` / `verify_leak`).
+- When generated without a source profile (`profile=None`), `profile.json` is a minimal structural skeleton only and **must not** be used as a statistical baseline for `verify_fidelity`.

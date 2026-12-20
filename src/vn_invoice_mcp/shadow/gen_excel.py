@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -40,7 +41,12 @@ from vn_invoice_mcp.shadow.manifest import (
     sha256_file,
     write_shadow_manifest,
 )
-from vn_invoice_mcp.shadow.models import ColumnProfile, RelativeDateStats, ShadowProfile
+from vn_invoice_mcp.shadow.models import (
+    ColumnProfile,
+    RelativeDateStats,
+    ShadowProfile,
+    TableProfile,
+)
 from vn_invoice_mcp.shadow.privacy import RealReference, write_profile_json
 from vn_invoice_mcp.shadow.rng import Rng
 
@@ -65,6 +71,34 @@ def _pick_canonical_header(field_name: str) -> str:
     """Always use canonical header synonym from `recon/profiles.py` `DEFAULT_FIELD_CATALOG`."""
     spec = DEFAULT_FIELD_CATALOG[field_name]
     return spec.synonyms[0]
+
+
+def _build_minimal_recon_pair_profile(
+    excel_headers: Sequence[str],
+    row_count: int,
+) -> ShadowProfile:
+    """Build a minimal structural-only profile (`alias_columns=False`) for `recon-pair`."""
+    columns = tuple(
+        ColumnProfile(
+            name=header,
+            column_kind="string",
+            is_sensitive=False,
+            null_rate=Decimal("0"),
+            duplicate_rate=Decimal("0"),
+        )
+        for header in excel_headers
+    )
+    return ShadowProfile(
+        alias_columns=False,
+        tables=(
+            TableProfile(
+                name="BangKe",
+                source_kind="xlsx",
+                row_count=row_count,
+                columns=columns,
+            ),
+        ),
+    )
 
 
 def _cell_value_for_column(
@@ -411,10 +445,13 @@ def generate_recon_pair(
         newline="\n",
     )
 
-    profile_sha = ""
-    if profile is not None:
-        write_profile_json(profile, out_dir / "profile.json", real=real)
-        profile_sha = sha256_file(out_dir / "profile.json")
+    out_profile = (
+        _build_minimal_recon_pair_profile(excel_headers, excel_row_count)
+        if profile is None
+        else profile.model_copy(update={"alias_columns": False})
+    )
+    write_profile_json(out_profile, out_dir / "profile.json", real=real)
+    profile_sha = sha256_file(out_dir / "profile.json")
 
     _, manifest_sha = write_shadow_manifest(
         out_dir,

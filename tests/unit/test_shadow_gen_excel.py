@@ -37,7 +37,7 @@ def test_generate_recon_pair_end_to_end_m4_to_m6(tmp_path: Path) -> None:
         date_tol_green_days=0,
         date_tol_days=4,
     )
-    # Profile intentionally sets alias_columns=True; generate_recon_pair MUST ignore it!
+    # Profile intentionally sets alias_columns=True; generate_recon_pair MUST force False!
     prof = ShadowProfile(alias_columns=True)
     pair = generate_recon_pair(
         tmp_path / "pair1",
@@ -46,6 +46,27 @@ def test_generate_recon_pair_end_to_end_m4_to_m6(tmp_path: Path) -> None:
         profile=prof,
         recon_config=cfg,
     )
+    prof_json_1 = json.loads((pair.out_dir / "profile.json").read_text(encoding="utf-8"))
+    assert prof_json_1["alias_columns"] is False
+    manifest_1 = json.loads((pair.out_dir / "shadow.manifest.json").read_text(encoding="utf-8"))
+    assert manifest_1["profile_sha256"] == sha256_file(pair.out_dir / "profile.json")
+
+    # profile=None branch MUST also emit minimal structural profile.json with alias_columns=False
+    pair_none = generate_recon_pair(
+        tmp_path / "pair_none",
+        rows=6,
+        seed=56,
+        profile=None,
+        recon_config=cfg,
+    )
+    prof_none = json.loads((pair_none.out_dir / "profile.json").read_text(encoding="utf-8"))
+    assert prof_none["alias_columns"] is False
+    assert len(prof_none["tables"]) == 1
+    assert prof_none["tables"][0]["name"] == "BangKe"
+    manifest_none = json.loads(
+        (pair_none.out_dir / "shadow.manifest.json").read_text(encoding="utf-8")
+    )
+    assert manifest_none["profile_sha256"] == sha256_file(pair_none.out_dir / "profile.json")
 
     # Verify synthetic keywords marker on generated XLSX.
     wb = openpyxl.load_workbook(pair.excel_path)
