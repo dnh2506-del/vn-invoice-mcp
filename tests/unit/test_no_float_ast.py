@@ -15,17 +15,18 @@ MONEY_SENSITIVE_DIRS = (
     SRC_ROOT / "audit",
     SRC_ROOT / "recon",
     SRC_ROOT / "shadow",
+    SRC_ROOT / "cli",
 )
 
 
 @pytest.mark.security
 def test_no_float_in_money_sensitive_modules_ast() -> None:
-    """Ensure core, models, einvoice, audit, recon, and shadow have zero float usage."""
+    """Ensure core, models, einvoice, audit, recon, shadow, and cli have zero float usage."""
     py_files = [
         path for directory in MONEY_SENSITIVE_DIRS for path in sorted(directory.rglob("*.py"))
     ]
     assert py_files, (
-        "Expected Python modules in core/, models/, einvoice/, audit/, recon/, and shadow/"
+        "Expected Python modules in core/, models/, einvoice/, audit/, recon/, shadow/, and cli/"
     )
 
     violations: list[str] = []

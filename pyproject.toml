@@ -73,7 +73,7 @@ dev = [
 ]
 
 [project.scripts]
-vninv = "vn_invoice_mcp.cli.main:main"
+vninv = "vn_invoice_mcp.cli.app:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/vn_invoice_mcp"]

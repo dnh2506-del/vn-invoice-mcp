@@ -1,0 +1,84 @@
+"""Root Typer application and `main()` entry point for the `vninv` CLI."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Annotated
+
+import typer
+
+from vn_invoice_mcp import __version__
+from vn_invoice_mcp.cli.audit_cmd import audit_command
+from vn_invoice_mcp.cli.exit_codes import EXIT_FINDINGS, EXIT_INTERRUPTED, EXIT_OK
+from vn_invoice_mcp.cli.output import configure_windows_utf8, emit_json
+from vn_invoice_mcp.cli.parse_cmd import parse_command
+
+app = typer.Typer(
+    name="vninv",
+    help=(
+        "Công cụ đọc, kiểm toán hóa đơn điện tử Việt Nam, đối soát công nợ "
+        "và sinh dữ liệu shadow an toàn."
+    ),
+    no_args_is_help=False,
+    add_completion=False,
+)
+
+
+@app.callback(invoke_without_command=True)
+def root_options(
+    ctx: typer.Context,
+    version: Annotated[
+        bool,
+        typer.Option(
+            "--version",
+            "-V",
+            help="Hiển thị phiên bản của vn-invoice-mcp và thoát.",
+        ),
+    ] = False,
+    json_output: Annotated[
+        bool,
+        typer.Option(
+            "--json",
+            help="Xuất JSON hợp lệ cho --version.",
+        ),
+    ] = False,
+) -> None:
+    """Tùy chọn gốc của `vninv`."""
+    if version:
+        if json_output:
+            emit_json({"name": "vn-invoice-mcp", "version": __version__})
+        else:
+            typer.echo(f"vn-invoice-mcp {__version__}")
+        raise typer.Exit(EXIT_OK)
+    if ctx.invoked_subcommand is None:
+        typer.echo(ctx.get_help())
+        raise typer.Exit(EXIT_OK)
+
+
+app.command(
+    "parse",
+    help="Đọc và trích xuất dữ liệu hóa đơn điện tử XML/ZIP an toàn (offline).",
+)(parse_command)
+app.command(
+    "audit",
+    help="Kiểm toán toán học và tuân thủ A001-A020 cho lô hóa đơn điện tử.",
+)(audit_command)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the `vninv` CLI application and return a normalized integer exit code."""
+    configure_windows_utf8()
+    try:
+        app(args=list(argv) if argv is not None else None, prog_name="vninv")
+    except KeyboardInterrupt:
+        return EXIT_INTERRUPTED
+    except SystemExit as exc:
+        return (
+            exc.code
+            if isinstance(exc.code, int)
+            else (EXIT_OK if exc.code is None else EXIT_FINDINGS)
+        )
+    return EXIT_OK
+
+
+__all__ = ["app", "main"]
