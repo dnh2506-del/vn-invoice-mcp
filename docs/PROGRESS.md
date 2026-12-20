@@ -3,9 +3,9 @@
 > Always read `AGENTS.md`, `docs/PROGRESS.md`, and `docs/DECISIONS.md` at the start of every session.
 
 ## Current Status
-- **Active Milestone:** `M8` (`IN_PROGRESS` — Commit 1 & Commit 2 complete; ready for Commit 3).
-- **Last Completed Milestone:** `M7` (`shadow/` complete: Commit 1 `71588d7` + Commit 2 `e14932b`; `773 passed, 2 skipped`, `94.48%` total branch coverage). M8 Commit 1 (`ba2c513`) + Commit 2 (M6-M7 cleanup, `recon_state.py`, `vninv recon`, `vninv recon apply-review`, `vninv profile inspect`) complete (`792 passed, 2 skipped`, `94.62%` total branch coverage).
-- **Next Action:** Continue `M8` Commit 3: `shadow`, `doctor`, `init` (with hidden `_guard`), E2E CLI test, and `README.md` CLI docs.
+- **Active Milestone:** `M8` completed (`DONE`); ready for `M9` (Local stdio MCP server, sandbox, redaction, `--shadow-only`, prompt-injection defense).
+- **Last Completed Milestone:** `M8` (`cli/` complete: Commit 1 `ba2c513` + Commit 2 `829130a` + Commit 3 `shadow`/`doctor`/`init`/`_guard`/E2E/README; `798 passed, 2 skipped, 1 warning`, `94.79%` total branch coverage, 17/17 `cli/` >= `91.74%`, 13/13 `shadow/` >= `92.36%`, 12/12 `recon/` >= `91.93%`).
+- **Next Action:** Begin `M9`: implement local stdio MCP server (`src/vn_invoice_mcp/mcp_server/`), path sandbox, redaction (`strict` default), `--shadow-only`, `--read-only`, and prompt-injection defense.
 
 ---
 
@@ -21,7 +21,7 @@
 | M5 | 3-tier reconciliation engine: extractors, blocking, scoring, gates, global assignment, group & replacement/adjustment logic | `DONE` | 701 tests passed (unit + Hypothesis property + `5_000 x 5_000` perf + 20-seed 2-way permutation invariance incl. identical siblings + downward ADJUST +/- variants + AST zero-float); 92.10% branch coverage |
 | M6 | `explain_diff` + 3-color Excel report + `--review-sheet` / `apply-review` | `DONE` | 719 tests passed (live `COUNTIFS`/`SUMIFS`/`IF` formula evaluator, XML `DataValidation` check, 4-format round-trip, fixed-point `apply_review` + Hypothesis conservation, AST zero-float); 94.45% total branch coverage (all 12 `recon/` files >= 91.93%) |
 | M7 | Privacy shadow: profiler, privacy guarantees, generators (`invoices`/`excel`/`sql`), `verify fidelity` & `verify leak` | `DONE` | 773 passed, 2 skipped; 13/13 `shadow/` >= 92.14%, 12/12 `recon/` >= 91.93%; exact `A001`–`A020` & M4–M6 E2E parity; canary caught; 2,000-row negative control green |
-| M8 | Full `vninv` CLI + `doctor` + `init` + Windows UTF-8 & file-lock UX | `IN_PROGRESS` | Commit 1-2 done (`parse`, `audit`, `recon`, `apply-review`, `profile inspect`, M6-M7 cleanup); Commit 3 pending |
+| M8 | Full `vninv` CLI + `doctor` + `init` + Windows UTF-8 & file-lock UX | `DONE` | 798 passed, 2 skipped; 17/17 `cli/` >= 91.74%, 13/13 `shadow/` >= 92.36%, 12/12 `recon/` >= 91.93%; full closed-loop CLI E2E green |
 | M9 | Local stdio MCP server + path sandbox + redaction + `--shadow-only` + prompt-injection defense | `PENDING` | Stdio MCP E2E green; security & redaction tests pass |
 | M10 | Full docs (`README`, `FIELD_MAP`, `ERROR_CODES`, etc.), 500-row `examples/shadow_demo/`, demo script, packaging v1.0.0 | `PENDING` | Definition of Done (§14) 100% checked |
 
@@ -138,3 +138,15 @@ All Section 2 gates executed in `.venv` (Python 3.15.2, Windows) passed:
 - `.\.venv\Scripts\python.exe scripts/check_per_file_coverage.py .coverage.m8.json --prefix src/vn_invoice_mcp/recon/` -> 12/12 `PASS` (`report_xlsx.py` 93.21%, all >= 91.93%)
 - `.\.venv\Scripts\python.exe scripts/check_sensitive_data.py` -> `SENSITIVE_EXIT=0`
 - Smoke tests: `vninv.exe --version`, `--help`, `recon --help`, `recon apply-review --help`, `profile inspect --help`, `python -m vn_invoice_mcp --help` -> all exit 0
+
+### M8 Commit 3 Verification (2026-12-21 — `shadow`, `doctor`, `init`, hidden `_guard`, E2E & README)
+All Section 2 gates executed in `.venv` (Python 3.15.2, Windows) passed:
+- `.\.venv\Scripts\ruff.exe check src tests scripts` -> `All checks passed!` (exit 0)
+- `.\.venv\Scripts\ruff.exe format --check .` -> `136 files already formatted` (exit 0)
+- `.\.venv\Scripts\mypy.exe --strict src` -> `Success: no issues found in 70 source files` (exit 0, 0 new `# type: ignore`)
+- `.\.venv\Scripts\pytest.exe --disable-socket -q --cov=vn_invoice_mcp.cli --cov=vn_invoice_mcp.shadow --cov=vn_invoice_mcp.recon --cov-branch --cov-report=term-missing --cov-report=json:.coverage.m8.json --cov-fail-under=90` -> `798 passed, 2 skipped, 1 warning` (`94.79%` total branch coverage, 2 `syrupy` snapshots passed; `1 warning` is the intentional `pytest_socket` UserWarning in `tests/unit/test_m0_scaffold.py::test_network_blocked_by_pytest_socket`)
+- `.\.venv\Scripts\python.exe scripts/check_per_file_coverage.py .coverage.m8.json --prefix src/vn_invoice_mcp/cli/` -> 17/17 `PASS` (10 files at 100.00%, lowest `parse_cmd.py` 91.74%, `recon_cmd.py` 91.79%)
+- `.\.venv\Scripts\python.exe scripts/check_per_file_coverage.py .coverage.m8.json --prefix src/vn_invoice_mcp/shadow/ --exclude backends_optional.py` -> 13/13 `PASS` (all >= 92.36%)
+- `.\.venv\Scripts\python.exe scripts/check_per_file_coverage.py .coverage.m8.json --prefix src/vn_invoice_mcp/recon/` -> 12/12 `PASS` (all >= 91.93%)
+- `.\.venv\Scripts\python.exe scripts/check_sensitive_data.py ...` -> `SENSITIVE_EXIT=0`
+- Smoke tests: `vninv.exe --version`, `vninv.exe --help`, `vninv.exe doctor`, `python -m vn_invoice_mcp --help` -> all exit 0 (`_guard` hidden, `mcp` not registered)

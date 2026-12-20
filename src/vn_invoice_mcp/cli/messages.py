@@ -175,6 +175,135 @@ CLI_MESSAGES: dict[str, tuple[str, str]] = {
     "lbl_header_row": ("Dòng tiêu đề", "Header row"),
     "lbl_columns_mapped": ("Số cột khớp", "Mapped columns"),
     "lbl_profile_written": ("File profile đã ghi", "Profile file written"),
+    "err_invalid_k": (
+        "Giá trị --k phải là số nguyên >= 2 (nhận được: {value}).",
+        "--k must be an integer >= 2 (got: {value}).",
+    ),
+    "err_invalid_dp_epsilon": (
+        "Giá trị --dp-epsilon phải là số thập phân hữu hạn > 0 (nhận được: '{value}').",
+        "--dp-epsilon must be a finite decimal > 0 (got: '{value}').",
+    ),
+    "err_invalid_rows": (
+        "Giá trị --rows phải >= {min_rows} (nhận được: {value}).",
+        "--rows must be >= {min_rows} (got: {value}).",
+    ),
+    "err_invalid_shadow_kind": (
+        "Loại shadow không hợp lệ: '{value}'. Chỉ hỗ trợ: invoices, excel, sql, recon-pair.",
+        "Invalid shadow kind: '{value}'. Supported: invoices, excel, sql, recon-pair.",
+    ),
+    "err_invalid_ref_date": (
+        "Ngày --reference-date không hợp lệ: '{value}' (định dạng YYYY-MM-DD).",
+        "Invalid --reference-date: '{value}' (expected YYYY-MM-DD).",
+    ),
+    "err_shadow_profile_required": (
+        "Lệnh `shadow generate {kind}` bắt buộc truyền --profile FILE.",
+        "`shadow generate {kind}` requires --profile FILE.",
+    ),
+    "err_shadow_out_exists": (
+        "Đường dẫn đích '{path}' không hợp lệ hoặc đã tồn tại. Dùng --overwrite để ghi đè.",
+        "Destination '{path}' is invalid or already exists. Use --overwrite to replace it.",
+    ),
+    "err_shadow_profile_leak": (
+        "Bộ quét rò rỉ chặn ghi profile.json do phát hiện dấu hiệu dữ liệu nhạy cảm.",
+        "Profile leak scanner blocked writing profile.json due to potential sensitive data.",
+    ),
+    "err_shadow_leak_failed": (
+        "Kiểm tra rò rỉ KHÔNG ĐẠT ({failures} lỗi, {warnings} cảnh báo).",
+        "Leak verification FAILED ({failures} failure(s), {warnings} warning(s)).",
+    ),
+    "err_shadow_fidelity_failed": (
+        "Kiểm tra độ trung thực thống kê KHÔNG ĐẠT ({passed}/{total} tiêu chí đạt).",
+        "Fidelity verification FAILED ({passed}/{total} check(s) passed).",
+    ),
+    "err_doctor_failed": (
+        "Môi trường thiếu thành phần bắt buộc hoặc không đạt kiểm tra.",
+        "Environment is missing required components or failed health checks.",
+    ),
+    "err_guard_blocked": (
+        "Phát hiện {count} vi phạm dữ liệu nhạy cảm trong file staged.",
+        "Detected {count} sensitive data violation(s) in staged files.",
+    ),
+    "shadow_profile_ok": (
+        "Đã tạo profile thống kê an toàn tại '{path}'.",
+        "Generated privacy-safe statistical profile at '{path}'.",
+    ),
+    "shadow_gen_ok": (
+        "Đã sinh dữ liệu shadow ({kind}, seed={seed}, leak_checked={leak_checked}).",
+        "Generated shadow data ({kind}, seed={seed}, leak_checked={leak_checked}).",
+    ),
+    "shadow_gen_leak_failed": (
+        "Đã sinh dữ liệu shadow nhưng kiểm tra rò rỉ KHÔNG ĐẠT (seed={seed}).",
+        "Generated shadow data, but leak verification FAILED (seed={seed}).",
+    ),
+    "shadow_fidelity_ok": (
+        "Kiểm tra độ trung thực thống kê ĐẠT ({passed}/{total} tiêu chí).",
+        "Fidelity verification PASSED ({passed}/{total} check(s)).",
+    ),
+    "shadow_leak_ok": (
+        "Kiểm tra rò rỉ ĐẠT (0 lỗi, {warnings} cảnh báo).",
+        "Leak verification PASSED (0 failures, {warnings} warning(s)).",
+    ),
+    "doctor_ok": (
+        "Môi trường sẵn sàng chạy vn-invoice-mcp.",
+        "Environment is ready for vn-invoice-mcp.",
+    ),
+    "init_ok": (
+        "Đã khởi tạo cấu hình mẫu và .gitignore an toàn.",
+        "Initialized sample configs and safe .gitignore.",
+    ),
+    "init_hook_hint": (
+        "Cài đặt pre-commit hook thủ công (khi sẵn sàng): "
+        "cp pre-commit.sample .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit",
+        "To install the pre-commit hook manually: "
+        "cp pre-commit.sample .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit",
+    ),
+    "guard_ok": (
+        "Không phát hiện vi phạm dữ liệu nhạy cảm.",
+        "No sensitive data violations detected.",
+    ),
+    "title_shadow_profile": (
+        "Tóm tắt tạo Shadow Profile",
+        "Shadow Profile Summary",
+    ),
+    "title_shadow_generate": (
+        "Tóm tắt sinh dữ liệu Shadow",
+        "Shadow Generation Summary",
+    ),
+    "title_shadow_fidelity": (
+        "Tóm tắt kiểm tra độ trung thực",
+        "Shadow Fidelity Verification",
+    ),
+    "title_shadow_leak": (
+        "Tóm tắt kiểm tra rò rỉ dữ liệu",
+        "Shadow Leak Verification",
+    ),
+    "title_doctor": (
+        "Kiểm tra môi trường (vninv doctor)",
+        "Environment Check (vninv doctor)",
+    ),
+    "title_init": (
+        "Tóm tắt khởi tạo (vninv init)",
+        "Initialization Summary (vninv init)",
+    ),
+    "lbl_tables_count": ("Số bảng trong profile", "Tables in profile"),
+    "lbl_xml_structure": ("Có cấu trúc XML", "Has XML structure"),
+    "lbl_k_anonymity": ("Ngưỡng k-ẩn danh", "k-anonymity"),
+    "lbl_dp_enabled": ("Differential Privacy", "Differential Privacy"),
+    "lbl_alias_columns": ("Ẩn danh tên cột", "Alias columns"),
+    "lbl_profile_file": ("File profile", "Profile file"),
+    "lbl_shadow_kind": ("Loại dữ liệu", "Shadow kind"),
+    "lbl_seed": ("Seed", "Seed"),
+    "lbl_leak_checked": ("Đã kiểm rò rỉ (--against-real)", "Leak checked (--against-real)"),
+    "lbl_leak_passed": ("Kết quả kiểm rò rỉ", "Leak check passed"),
+    "lbl_manifest_sha": ("Manifest SHA-256", "Manifest SHA-256"),
+    "lbl_checks_total": ("Tổng số tiêu chí", "Total checks"),
+    "lbl_checks_passed": ("Tiêu chí đạt", "Checks passed"),
+    "lbl_failures_count": ("Số lỗi", "Failures"),
+    "lbl_warnings_count": ("Số cảnh báo", "Warnings"),
+    "lbl_created": ("File đã tạo", "Created files"),
+    "lbl_skipped": ("File giữ nguyên", "Skipped existing files"),
+    "lbl_gitignore": ("Dòng thêm vào .gitignore", "Lines added to .gitignore"),
+    "lbl_hook_sample": ("File hook mẫu", "Sample hook file"),
 }
 
 

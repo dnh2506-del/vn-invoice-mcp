@@ -31,5 +31,45 @@ Chạy kiểm tra chất lượng:
 .\.venv\Scripts\pytest.exe
 ```
 
+## Sử dụng CLI `vninv` (M8)
+
+Các lệnh hiện có (không đăng ký `vninv mcp` ở M8; MCP server thuộc M9):
+
+```powershell
+# Kiểm tra phiên bản và môi trường offline
+.\.venv\Scripts\vninv.exe --version
+.\.venv\Scripts\vninv.exe doctor
+
+# Khởi tạo tolerance.yaml, recon_config.yaml, .gitignore an toàn và pre-commit.sample
+.\.venv\Scripts\vninv.exe init .
+
+# Đọc & trích xuất hóa đơn XML/ZIP (xuất xlsx,json,md,csv; bỏ trống --out chỉ xem tóm tắt)
+.\.venv\Scripts\vninv.exe parse .\xml_hoa_don --out .\ket_qua_parse --format xlsx,json,md,csv
+
+# Kiểm toán toán học & tuân thủ A001-A020
+.\.venv\Scripts\vninv.exe audit .\xml_hoa_don --config .\tolerance.yaml --out .\ket_qua_audit --fail-on error
+
+# Kiểm tra bố cục bảng tính Excel/CSV và sinh profile YAML mẫu
+.\.venv\Scripts\vninv.exe profile inspect .\bang_chuan.xlsx --write-profile .\profile.yaml
+
+# Đối soát 3 màu (Xanh/Vàng/Đỏ) + tạo sheet duyệt tay kèm recon_state.json
+.\.venv\Scripts\vninv.exe recon --a .\xml_hoa_don --b .\bang_chuan.xlsx --out .\ket_qua --review-sheet
+
+# Áp dụng quyết định duyệt tay từ sheet Vàng sau khi sửa dropdown và Save
+.\.venv\Scripts\vninv.exe recon apply-review .\ket_qua\recon_report.xlsx --out .\ket_qua_sau_duyet
+
+# Sinh và kiểm định dữ liệu shadow bảo toàn quyền riêng tư (2 pha tách biệt)
+.\.venv\Scripts\vninv.exe shadow profile .\du_lieu_that --out .\profile.json --k 5 --dp-epsilon 1.0
+.\.venv\Scripts\vninv.exe shadow generate recon-pair --profile .\profile.json --rows 60 --seed 42 --out .\shadow_out
+.\.venv\Scripts\vninv.exe shadow verify fidelity .\profile.json .\shadow_out
+.\.venv\Scripts\vninv.exe shadow verify leak .\shadow_out --real .\du_lieu_that --profile .\profile.json
+```
+
+Có thể chạy qua `.\.venv\Scripts\python.exe -m vn_invoice_mcp ...` trên Windows (tự ép UTF-8 an toàn cho console `cp1252`).
+
+Cờ chung: `--lang vi|en` (mặc định `vi`, chỉ đổi thông điệp console và trường `message` của JSON; tiêu đề file báo cáo giữ tiếng Việt), `--json` (stdout chỉ in JSON hợp lệ), `--overwrite` (ghi đè đúng tên file kết quả; nếu bỏ qua khi đã có file thì tự tạo thư mục con timestamp `YYYYMMDD_HHMMSS`), `--verbose-unsafe` (in cảnh báo đỏ ra `stderr` khi hiển thị đường dẫn đầy đủ).
+
+Mã thoát: `0` thành công; `1` phát hiện finding/rò rỉ/lỗi vượt ngưỡng; `2` sai tham số; `3` lỗi đầu vào / `PermissionError` (gợi ý đóng Excel trên Windows) / `state_token` lệch; `4` lỗi nội bộ; `130` hủy bằng `Ctrl+C`.
+
 ## Trạng thái dự án
 Xem tiến độ chi tiết tại [docs/PROGRESS.md](docs/PROGRESS.md) và các quyết định kỹ thuật tại [docs/DECISIONS.md](docs/DECISIONS.md).
