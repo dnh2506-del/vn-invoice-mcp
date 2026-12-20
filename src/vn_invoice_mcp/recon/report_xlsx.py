@@ -18,6 +18,8 @@ import csv
 import io
 import json
 import numbers
+import re
+import warnings
 import zipfile
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
@@ -181,31 +183,47 @@ def _safe_str(value: str | None, *, allow_signed_number: bool = False) -> str:
     return sanitize_spreadsheet_cell(value, allow_signed_number=allow_signed_number)
 
 
-def _basename_only(path_part: str) -> str:
-    if "!/" in path_part:
-        outer, inner = path_part.split("!/", 1)
-        return f"{_basename_only(outer)}!/{_basename_only(inner)}"
-    normalized = path_part.replace("\\", "/")
-    if "/" not in normalized:
-        return path_part
-    return normalized.rsplit("/", 1)[-1]
+_ABS_FILE_PATH_RE = re.compile(
+    r"(?:[A-Za-z]:[\\/]|\\\\[^\\/\r\n]+\\[^\\/\r\n]+[\\/]|//[^\\/\r\n]+/[^\\/\r\n]+/|"
+    r"(?:(?<=^)|(?<=[\s\"'=;,({\[]))/)"
+    r"(?:[^\\/\r\n\"'<>|*?#!:]+[\\/])*"
+    r"([^\\/\r\n\"'<>|*?#!:]+?\.(?:xml|xlsx|xlsm|xls|csv|zip))",
+    re.IGNORECASE,
+)
+_ZIP_INNER_PATH_RE = re.compile(
+    r"(!/)(?:[^\\/\r\n\"'<>|*?#!:]+[\\/])+"
+    r"([^\\/\r\n\"'<>|*?#!:]+?\.(?:xml|xlsx|xlsm|xls|csv|zip))",
+    re.IGNORECASE,
+)
 
 
-def _format_display_ref(raw: str | None) -> str:
-    """Shorten directory prefixes in `A-ref`/`B-ref`, keeping suffixes and drive letters safe."""
+def shorten_report_paths(raw: str | None) -> str:
+    """Shorten absolute/UNC/nested-ZIP file paths to basenames anchored on known extensions."""
     if not raw:
         return ""
-    text = raw.strip()
-    if not text:
-        return ""
-    if text[0] in ("=", "+", "-", "@"):
-        return raw
-    drive_skip = 2 if len(text) >= 2 and text[0].isalpha() and text[1] == ":" else 0
-    cut_positions = [pos for sep in ("#", ":/") if (pos := text.find(sep, drive_skip)) != -1]
-    if cut_positions:
-        split_at = min(cut_positions)
-        return f"{_basename_only(text[:split_at])}{text[split_at:]}"
-    return _basename_only(text)
+    cleaned = _ABS_FILE_PATH_RE.sub(r"\1", raw)
+    return _ZIP_INNER_PATH_RE.sub(r"\1\2", cleaned)
+
+
+def _shorten_json_tree(obj: Any) -> Any:
+    if isinstance(obj, str):
+        return shorten_report_paths(obj)
+    if isinstance(obj, list):
+        return [_shorten_json_tree(item) for item in obj]
+    if isinstance(obj, dict):
+        return {k: _shorten_json_tree(v) for k, v in obj.items()}
+    return obj
+
+
+def _load_review_workbook(path: Path) -> openpyxl.Workbook:
+    """Load workbook while suppressing only openpyxl's Data Validation extension UserWarning."""
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore",
+            message=r".*Data Validation extension.*",
+            category=UserWarning,
+        )
+        return openpyxl.load_workbook(path, data_only=False, read_only=False, keep_links=False)
 
 
 def _cell_to_text(value: Any) -> str:
@@ -355,7 +373,7 @@ def _evidence_summary(match: MatchResult, extra_note: str = "") -> str:
     for k in sorted(match.evidence):
         if k in ("member_refs_a", "member_refs_b"):
             continue
-        parts.append(f"{k}={match.evidence[k]}")
+        parts.append(f"{k}={shorten_report_paths(match.evidence[k])}")
     return "; ".join(parts)
 
 
@@ -429,8 +447,8 @@ def _build_display_rows(result: ReconResult) -> list[_DisplayRow]:
                 level="group",
                 row_id_a=format_group_row_ids(members_a, id_map.a_ref_to_id),
                 row_id_b=format_group_row_ids(members_b, id_map.b_ref_to_id),
-                a_ref=_format_display_ref(g.a_ref),
-                b_ref=_format_display_ref(g.b_ref),
+                a_ref=shorten_report_paths(g.a_ref),
+                b_ref=shorten_report_paths(g.b_ref),
                 a_name=g.a_name or "",
                 b_name=g.b_name or "",
                 tax_id=tax_id,
@@ -552,8 +570,8 @@ def _build_display_rows(result: ReconResult) -> list[_DisplayRow]:
                 level="row",
                 row_id_a=rid_a,
                 row_id_b=rid_b,
-                a_ref=_format_display_ref(m.a_ref),
-                b_ref=_format_display_ref(m.b_ref),
+                a_ref=shorten_report_paths(m.a_ref),
+                b_ref=shorten_report_paths(m.b_ref),
                 a_name=m.a_name or "",
                 b_name=m.b_name or "",
                 tax_id=tax_id,
@@ -702,14 +720,18 @@ def _write_audit_sheet(
 
     combined.sort(key=lambda f: (f.code, f.severity.value, f.source_ref, f.message_en))
     for f in combined:
-        ev_json = json.dumps(dict(sorted(f.evidence.items())), ensure_ascii=False, sort_keys=True)
+        ev_json = json.dumps(
+            _shorten_json_tree(dict(sorted(f.evidence.items()))),
+            ensure_ascii=False,
+            sort_keys=True,
+        )
         ws.append(
             [
                 _safe_str(f.severity.value),
                 _safe_str(f.code),
-                _safe_str(f.source_ref),
-                _safe_str(f.message_vi),
-                _safe_str(f.message_en),
+                _safe_str(shorten_report_paths(f.source_ref)),
+                _safe_str(shorten_report_paths(f.message_vi)),
+                _safe_str(shorten_report_paths(f.message_en)),
                 _safe_str(ev_json),
             ]
         )
@@ -731,13 +753,14 @@ def _write_log_sheet(
     _style_header_row(ws, 1, len(_LOG_HEADERS))
 
     for meta_key in sorted(result.source_metadata):
+        safe_meta = shorten_report_paths(result.source_metadata[meta_key])
         ws.append(
             [
                 "SOURCE",
                 _safe_str(meta_key),
                 "",
-                _safe_str(result.source_metadata[meta_key]),
-                _safe_str(result.source_metadata[meta_key]),
+                _safe_str(safe_meta),
+                _safe_str(safe_meta),
             ]
         )
     for log_entry in source_logs:
@@ -745,9 +768,13 @@ def _write_log_sheet(
             [
                 _safe_str(log_entry.get("kind", "SOURCE")),
                 _safe_str(log_entry.get("code", "")),
-                _safe_str(log_entry.get("ref", "")),
-                _safe_str(log_entry.get("detail_vi", log_entry.get("detail", ""))),
-                _safe_str(log_entry.get("detail_en", log_entry.get("detail", ""))),
+                _safe_str(shorten_report_paths(log_entry.get("ref", ""))),
+                _safe_str(
+                    shorten_report_paths(log_entry.get("detail_vi", log_entry.get("detail", "")))
+                ),
+                _safe_str(
+                    shorten_report_paths(log_entry.get("detail_en", log_entry.get("detail", "")))
+                ),
             ]
         )
     if result.summary.skipped_summary_a > 0:
@@ -775,9 +802,9 @@ def _write_log_sheet(
             [
                 _safe_str(entry.get("kind", "SKIPPED")),
                 _safe_str(entry.get("code", "")),
-                _safe_str(entry.get("ref", "")),
-                _safe_str(entry.get("reason_vi", entry.get("reason", ""))),
-                _safe_str(entry.get("reason_en", entry.get("reason", ""))),
+                _safe_str(shorten_report_paths(entry.get("ref", ""))),
+                _safe_str(shorten_report_paths(entry.get("reason_vi", entry.get("reason", "")))),
+                _safe_str(shorten_report_paths(entry.get("reason_en", entry.get("reason", "")))),
             ]
         )
     for f in result.findings:
@@ -785,9 +812,9 @@ def _write_log_sheet(
             [
                 _safe_str(f.severity.value),
                 _safe_str(f.code),
-                _safe_str(f.source_ref),
-                _safe_str(f.message_vi),
-                _safe_str(f.message_en),
+                _safe_str(shorten_report_paths(f.source_ref)),
+                _safe_str(shorten_report_paths(f.message_vi)),
+                _safe_str(shorten_report_paths(f.message_en)),
             ]
         )
 
@@ -958,8 +985,10 @@ def _write_summary_sheet(
     _style_header_row(ws, cur_r, 6)
     cur_r += 1
     for comp in diff.missing_by_company:
-        ws.cell(row=cur_r, column=1, value=_safe_str(comp.company_key)).number_format = "@"
-        ws.cell(row=cur_r, column=2, value=_safe_str(comp.company_name))
+        ws.cell(
+            row=cur_r, column=1, value=_safe_str(shorten_report_paths(comp.company_key))
+        ).number_format = "@"
+        ws.cell(row=cur_r, column=2, value=_safe_str(shorten_report_paths(comp.company_name)))
         side_label = "Thiếu ở B" if comp.missing_side == "missing_in_b" else "Thiếu ở A"
         ws.cell(row=cur_r, column=3, value=side_label)
         ws.cell(row=cur_r, column=4, value=comp.row_count)
@@ -975,7 +1004,11 @@ def _write_summary_sheet(
     cur_r += 1
     if diff.mitm.truncated:
         ws.cell(row=cur_r, column=1, value="Giới hạn MITM")
-        ws.cell(row=cur_r, column=2, value=_safe_str(diff.mitm.truncated_reason or "truncated"))
+        ws.cell(
+            row=cur_r,
+            column=2,
+            value=_safe_str(shorten_report_paths(diff.mitm.truncated_reason or "truncated")),
+        )
         cur_r += 1
     for sug in diff.mitm.suggestions:
         ws.cell(row=cur_r, column=1, value=_safe_str(";".join(sug.row_ids))).number_format = "@"
@@ -1119,8 +1152,8 @@ def render_recon_json(
         "tool_version": __version__,
         "generated_at": generated_at,
         "input_hash": compute_result_input_hash(result),
-        "recon_result": result.model_dump(mode="json"),
-        "explain_diff": resolved_diff.model_dump(mode="json"),
+        "recon_result": _shorten_json_tree(result.model_dump(mode="json")),
+        "explain_diff": _shorten_json_tree(resolved_diff.model_dump(mode="json")),
     }
     return json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
 
@@ -1193,7 +1226,8 @@ def render_recon_markdown(
         lines.append(
             f"| {_md_escape(dr.match_id)} | {dr.tier.value} | "
             f"{_md_escape(dr.row_id_a)} | {_md_escape(dr.row_id_b)} | "
-            f"{_md_escape(dr.a_name)} | {_md_escape(dr.b_name)} | "
+            f"{_md_escape(shorten_report_paths(dr.a_name))} | "
+            f"{_md_escape(shorten_report_paths(dr.b_name))} | "
             f"{delta_s} | {_md_escape(dr.reason_code)} |"
         )
     lines.append("")
@@ -1447,7 +1481,7 @@ def verify_review_xlsx_state_token(
         return False, zip_err
     wb: openpyxl.Workbook | None = None
     try:
-        wb = openpyxl.load_workbook(path, data_only=False, read_only=False, keep_links=False)
+        wb = _load_review_workbook(path)
         ok, _, reason = verify_review_tokens_against(wb, expected_token)
         return ok, reason
     except (OSError, zipfile.BadZipFile, KeyError, ValueError) as exc:
@@ -1591,7 +1625,7 @@ def apply_review(
     expected_hash = compute_result_input_hash(recon_result)
     wb: openpyxl.Workbook | None = None
     try:
-        wb = openpyxl.load_workbook(path, data_only=False, read_only=False, keep_links=False)
+        wb = _load_review_workbook(path)
         tokens_ok, found_tokens, token_reason = verify_review_tokens_against(wb, expected_hash)
         if not tokens_ok:
             ev_tokens: dict[str, str] = {
@@ -2162,6 +2196,7 @@ __all__ = [
     "render_recon_csv",
     "render_recon_json",
     "render_recon_markdown",
+    "shorten_report_paths",
     "verify_review_tokens_against",
     "verify_review_xlsx_state_token",
     "write_recon_csv",

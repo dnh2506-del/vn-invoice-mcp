@@ -177,15 +177,15 @@ def shadow_profile_command(
 
     _check_real_sources_exist(real_sources, lang=resolved_lang)
     existed_before = out.is_file()
-
-    profile, loaded_real = profile_sources(
-        real_sources,
-        k=k,
-        dp_epsilon=eps,
-        alias_columns=alias_columns,
-    )
-    real_ref: RealReference | None = loaded_real
+    real_ref: RealReference | None = None
     try:
+        profile, loaded_real = profile_sources(
+            real_sources,
+            k=k,
+            dp_epsilon=eps,
+            alias_columns=alias_columns,
+        )
+        real_ref = loaded_real
         write_profile_json(profile, out, real=real_ref)
     except ProfileLeakError as exc:
         if not existed_before and out.is_file():
@@ -194,7 +194,6 @@ def shadow_profile_command(
         raise typer.Exit(EXIT_FINDINGS) from exc
     finally:
         real_ref = None
-        del loaded_real
 
     safe_out_disp = redact_path_display(str(out), verbose_unsafe=verbose_unsafe)
     message = msg("shadow_profile_ok", resolved_lang, path=out.name)
@@ -263,7 +262,11 @@ def run_shadow_generate(
     real_ref: RealReference | None = None
     if against_real:
         _check_real_sources_exist(against_real, lang=lang)
-        _, real_ref = profile_sources(against_real)
+        try:
+            _, real_ref = profile_sources(against_real)
+        except ProfileLeakError as exc:
+            emit_error(msg("err_shadow_profile_leak", lang))
+            raise typer.Exit(EXIT_FINDINGS) from exc
 
     resolved_out = resolve_out_dir(
         out,

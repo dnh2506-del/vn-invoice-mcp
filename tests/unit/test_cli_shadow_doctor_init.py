@@ -219,39 +219,46 @@ def test_shadow_help_and_profile_lifecycle(
     assert "WARNING: --verbose-unsafe" in r_over.stderr
     assert json.loads(r_over.stdout)["command"] == "shadow profile"
 
-    # ProfileLeakError -> exit 1 and MUST NOT leave newly written profile.json on disk!
-    leaked_out = tmp_path / "leaked_profile.json"
+    # Real (ZERO-mock) ProfileLeakError test using real RealReference & scanner:
+    # status column is non-sensitive categorical with count >= k containing the canary!
     canary = _make_runtime_canary()
+    leak_src = tmp_path / "real_leak_src.xlsx"
+    wb_leak = openpyxl.Workbook()
+    try:
+        ws_leak = wb_leak.active
+        assert ws_leak is not None
+        ws_leak.append(["status", "company", "amount"])
+        for i in range(6):
+            ws_leak.append([f"PAID_{canary}", canary, 100_000 * (i + 1)])
+        wb_leak.save(leak_src)
+    finally:
+        wb_leak.close()
 
-    def _raise_leak(profile: Any, path: Path, real: Any = None) -> None:
-        path.write_text('{"leaked": true}', encoding="utf-8")
-        raise ProfileLeakError(f"leak detected: {canary}")
-
-    monkeypatch.setattr("vn_invoice_mcp.cli.shadow_cmd.write_profile_json", _raise_leak)
-    r_leak = runner.invoke(
+    # 1) Fresh file path: exit 1, zero file or temp file left behind
+    fresh_dir = tmp_path / "fresh_leak_dir"
+    fresh_dir.mkdir()
+    fresh_out = fresh_dir / "profile.json"
+    r_leak_fresh = runner.invoke(
         app,
-        ["shadow", "profile", str(SYNTH_XML), "--out", str(leaked_out), "--lang", "en"],
+        ["shadow", "profile", str(leak_src), "--out", str(fresh_out), "--lang", "en"],
     )
-    assert r_leak.exit_code == EXIT_FINDINGS
-    assert not leaked_out.exists()
-    assert canary not in r_leak.stdout
-    assert canary not in r_leak.stderr
+    assert r_leak_fresh.exit_code == EXIT_FINDINGS
+    assert list(fresh_dir.iterdir()) == []
+    assert canary not in r_leak_fresh.stdout
+    assert canary not in r_leak_fresh.stderr
 
-    # With --overwrite on an EXISTING profile, ProfileLeakError MUST preserve the old file!
-    existing_prof = tmp_path / "existing_keep.json"
-    prior_content = '{"schema_version": "1.0", "preserved": true}\n'
-    existing_prof.write_text(prior_content, encoding="utf-8")
-
-    def _raise_leak_no_write(profile: Any, path: Path, real: Any = None) -> None:
-        raise ProfileLeakError(f"leak detected: {canary}")
-
-    monkeypatch.setattr("vn_invoice_mcp.cli.shadow_cmd.write_profile_json", _raise_leak_no_write)
+    # 2) Existing file with --overwrite: exit 1, old bytes preserved, zero temp files left!
+    overwrite_dir = tmp_path / "overwrite_leak_dir"
+    overwrite_dir.mkdir()
+    existing_prof = overwrite_dir / "profile.json"
+    prior_bytes = b'{"schema_version": "1.0", "preserved": true}\n'
+    existing_prof.write_bytes(prior_bytes)
     r_leak_over = runner.invoke(
         app,
         [
             "shadow",
             "profile",
-            str(SYNTH_XML),
+            str(leak_src),
             "--out",
             str(existing_prof),
             "--overwrite",
@@ -261,7 +268,8 @@ def test_shadow_help_and_profile_lifecycle(
     )
     assert r_leak_over.exit_code == EXIT_FINDINGS
     assert existing_prof.is_file()
-    assert existing_prof.read_text(encoding="utf-8") == prior_content
+    assert existing_prof.read_bytes() == prior_bytes
+    assert sorted(p.name for p in overwrite_dir.iterdir()) == ["profile.json"]
     assert canary not in r_leak_over.stdout
     assert canary not in r_leak_over.stderr
 
@@ -750,3 +758,52 @@ def test_doctor_init_and_hidden_guard(tmp_path: Path, monkeypatch: pytest.Monkey
     # Forbidden names, dirs, and raw extension outside allowlist
     viols = check_staged_paths([".env", "real_data/secret.csv", "out/raw.xlsx"])
     assert len(viols) == 3
+
+
+@pytest.mark.unit
+def test_guard_parity_with_check_sensitive_data_script(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`vninv _guard` matches `scripts/check_sensitive_data.py` across the same test corpus."""
+    import importlib.util
+    import sys
+
+    hook_path = REPO_ROOT / "scripts" / "check_sensitive_data.py"
+    spec = importlib.util.spec_from_file_location("check_sensitive_data_parity", hook_path)
+    assert spec is not None and spec.loader is not None
+    hook = importlib.util.module_from_spec(spec)
+    sys.modules["check_sensitive_data_parity"] = hook
+    spec.loader.exec_module(hook)
+
+    monkeypatch.chdir(tmp_path)
+    synth_dir = tmp_path / "tests" / "fixtures" / "synthetic"
+    synth_dir.mkdir(parents=True)
+    runner = CliRunner()
+
+    real_mst = _make_runtime_real_mst("031234567")
+    synth_mst = make_synthetic_mst("5555")
+    corpus: list[tuple[str, str, int]] = [
+        ("real_10.xml", f"<MST>{real_mst}</MST>", EXIT_FINDINGS),
+        ("real_13_valid.xml", f"<MST>{real_mst}-001</MST>", EXIT_FINDINGS),
+        ("real_13_zero.xml", f"<MST>{real_mst}-000</MST>", EXIT_FINDINGS),
+        ("synth_99.xml", f"<MST>{synth_mst}</MST>", EXIT_OK),
+        ("amt_10_a.xml", "<Total>1000000000</Total>", EXIT_OK),
+        ("amt_10_b.xml", "<Total>2500000000</Total>", EXIT_OK),
+        ("phone_a.xml", "<Tel>0912345678</Tel>", EXIT_OK),
+        ("phone_b.xml", "<Tel>0987654321</Tel>", EXIT_OK),
+        ("phone_c.xml", "<Tel>0990123456</Tel>", EXIT_OK),
+    ]
+    for fname, content, expected in corpus:
+        rel = f"tests/fixtures/synthetic/{fname}"
+        (tmp_path / rel).write_text(content, encoding="utf-8")
+        guard_rc = runner.invoke(app, ["_guard", rel]).exit_code
+        script_rc = hook.main([rel])
+        assert guard_rc == script_rc == expected, (
+            f"Parity mismatch for {fname}: guard={guard_rc}, script={script_rc}, exp={expected}"
+        )
+
+    for bad_path in (".env", "profile.json", "real_data/x.csv", "out/raw.xlsx"):
+        guard_rc = runner.invoke(app, ["_guard", bad_path]).exit_code
+        script_rc = hook.main([bad_path])
+        assert guard_rc == script_rc == EXIT_FINDINGS, f"Mismatch for {bad_path}"

@@ -78,12 +78,12 @@ _FORBIDDEN_EXTS: frozenset[str] = frozenset(
 _ALLOWED_DATA_PREFIXES: tuple[str, ...] = (
     "tests/fixtures/synthetic/",
     "tests/fixtures/real_sanitized/",
-    "examples/",
+    "examples/shadow_demo/",
 )
 _TEXT_SCAN_EXTS: frozenset[str] = frozenset(
     {".xml", ".csv", ".json", ".yaml", ".yml", ".txt", ".sql"}
 )
-_MST_CANDIDATE_RE = re.compile(r"(?<!\d)(\d{10}(?:-\d{3})?)(?!\d)")
+_MST_CANDIDATE_RE = re.compile(r"(?<!\d)(\d{10})(?:-\d{3})?(?!\d)")
 _CCCD_CANDIDATE_RE = re.compile(r"(?<!\d)(\d{12})(?!\d)")
 
 

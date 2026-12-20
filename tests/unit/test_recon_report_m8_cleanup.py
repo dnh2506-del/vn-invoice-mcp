@@ -196,38 +196,51 @@ def test_state_token_single_location_tamper_detection(tmp_path: Path) -> None:
 
 @pytest.mark.unit
 def test_display_refs_strip_abs_dirs_preserve_suffix_and_windows_drive(tmp_path: Path) -> None:
-    """`A-ref`/`B-ref` in XLSX/CSV strip absolute dirs safely while keeping raw refs intact."""
-    import csv
-    import io
+    """Shorten paths across ALL sheets of XLSX + CSV/JSON/MD while preserving raw state refs."""
+    import re
+    import warnings
 
-    from vn_invoice_mcp.recon.report_xlsx import _format_display_ref, render_recon_csv
+    from vn_invoice_mcp.models.finding import Finding, Severity
+    from vn_invoice_mcp.recon.report_xlsx import (
+        _load_review_workbook,
+        shorten_report_paths,
+        write_recon_reports,
+    )
 
-    assert _format_display_ref(None) == ""
-    assert _format_display_ref("   ") == ""
-    assert _format_display_ref("=CMD|x") == "=CMD|x"
-    assert _format_display_ref("plain_ref") == "plain_ref"
-    assert _format_display_ref("C:/Users/secret/xml/inv_01.xml") == "inv_01.xml"
+    assert shorten_report_paths(None) == ""
+    assert shorten_report_paths("=CMD|x") == "=CMD|x"
+    assert shorten_report_paths("plain_ref") == "plain_ref"
     assert (
-        _format_display_ref(r"C:\Users\secret\accounting.xlsx#BangKe!R2")
+        shorten_report_paths(
+            r"C:\Users\NGOC HAN\AppData\Local\Temp\dir 1\accounting.xlsx#BangKe!R2"
+        )
         == "accounting.xlsx#BangKe!R2"
     )
     assert (
-        _format_display_ref("C:/Users/secret/inv_02.xml:/HDon/DLHDon") == "inv_02.xml:/HDon/DLHDon"
+        shorten_report_paths("C:/Users/NGOC HAN/My Docs/inv_01.xml:/HDon/DLHDon")
+        == "inv_01.xml:/HDon/DLHDon"
     )
     assert (
-        _format_display_ref("C:/Users/secret/batch.zip!/inner/inv_03.xml#line[1]")
+        shorten_report_paths(r"\\fileserver\share\2026 Q4\data file.xlsx#Sheet 1!A5")
+        == "data file.xlsx#Sheet 1!A5"
+    )
+    assert shorten_report_paths("//fileserver/share/folder space/file.csv") == "file.csv"
+    assert (
+        shorten_report_paths("C:/Users/alice/batch.zip!/nested dir/inv_03.xml#line[1]")
         == "batch.zip!/inv_03.xml#line[1]"
     )
-    assert _format_display_ref("/tmp/secret/dir/inv_04.xml#line[2]") == "inv_04.xml#line[2]"
+    assert (
+        shorten_report_paths("/Users/alice/My Invoices/inv_04.xml#line[2]") == "inv_04.xml#line[2]"
+    )
 
     d = date(2026, 8, 10)
     m1 = make_synthetic_mst("7201")
     m2 = make_synthetic_mst("7202")
-    raw_a1 = "C:/Users/secret/xml/inv_01.xml"
-    raw_b1 = r"C:\Users\secret\accounting.xlsx#BangKe!R2"
-    raw_a2 = "C:/Users/secret/inv_02.xml:/HDon/DLHDon"
-    raw_b2 = "/tmp/secret/dir/inv_04.xml#line[2]"
-    raw_a3 = "C:/Users/secret/batch.zip!/inner/inv_03.xml#line[1]"
+    raw_a1 = "C:/Users/NGOC HAN/My Docs/inv_01.xml"
+    raw_b1 = r"C:\Users\NGOC HAN\AppData\Local\dir 1\accounting.xlsx#BangKe!R2"
+    raw_a2 = r"\\fileserver\share\2026 Q4\inv_02.xml:/HDon/DLHDon"
+    raw_b2 = "/Users/alice/My Invoices/inv_04.xml#line[2]"
+    raw_a3 = "C:/Users/alice/batch.zip!/nested dir/inv_03.xml#line[1]"
 
     rows_a = [
         Row(
@@ -262,50 +275,89 @@ def test_display_refs_strip_abs_dirs_preserve_suffix_and_windows_drive(tmp_path:
         ),
     ]
 
-    res = reconcile_rows(rows_a, rows_b)
-    # Raw internal refs inside ReconResult remain untouched
+    res = reconcile_rows(rows_a, rows_b).model_copy(
+        update={
+            "source_metadata": {"source_a": raw_a1, "source_b": raw_b1},
+            "skipped_rows_log": (
+                {
+                    "kind": "SKIPPED",
+                    "code": "SUM",
+                    "ref": raw_b1,
+                    "reason_vi": f"Bỏ qua tại {raw_b1}",
+                    "reason_en": f"Skipped at {raw_b1}",
+                },
+            ),
+        }
+    )
+    audit_findings = (
+        Finding(
+            code="A001",
+            severity=Severity.WARN,
+            message_vi=f"Lỗi ở {raw_a1}",
+            message_en=f"Issue at {raw_a1}",
+            source_ref=raw_a1,
+            evidence={"file": raw_a2},
+        ),
+    )
+    source_logs = (
+        {
+            "kind": "SOURCE",
+            "code": "LOAD_A",
+            "ref": raw_a1,
+            "detail_vi": f"Đọc {raw_a3}",
+            "detail_en": f"Loaded {raw_a3}",
+        },
+    )
+
     assert {r.ref for r in res.rows_a} == {raw_a1, raw_a2, raw_a3}
     assert {r.ref for r in res.rows_b} == {raw_b1, raw_b2}
 
-    xlsx_path = write_recon_xlsx(res, tmp_path / "refs.xlsx", review_sheet=True)
-    wb = openpyxl.load_workbook(xlsx_path)
+    out_dir = tmp_path / "all_reports"
+    written = write_recon_reports(
+        res,
+        out_dir,
+        formats=("xlsx", "csv", "json", "md"),
+        review_sheet=True,
+        audit_findings=audit_findings,
+        source_logs=source_logs,
+    )
+
+    abs_drive_re = re.compile(r"(?<![A-Za-z0-9_.])[A-Za-z]:[\\/]")
+    forbidden_substrings = ("/Users/", "AppData", "\\\\fileserver", "//fileserver")
+
+    wb = _load_review_workbook(written["xlsx"])
     try:
-        collected_refs: list[str] = []
-        for sname in ("Xanh", "Vàng", "Đỏ"):
+        for sname in wb.sheetnames:
             ws = wb[sname]
-            for r_idx in range(2, ws.max_row + 1):
-                for col_idx in (5, 6):
-                    val = str(ws.cell(row=r_idx, column=col_idx).value or "")
-                    if val:
-                        collected_refs.append(val)
-                        assert "C:/" not in val
-                        assert "C:\\" not in val
-                        assert "/tmp/" not in val
-                        assert "Users/secret" not in val
-        assert set(collected_refs) == {
-            "inv_01.xml",
-            "accounting.xlsx#BangKe!R2",
-            "inv_02.xml:/HDon/DLHDon",
-            "inv_04.xml#line[2]",
-            "batch.zip!/inv_03.xml#line[1]",
-        }
-        # Edit dropdown & verify apply_review still works with original raw refs
+            for r_idx in range(1, ws.max_row + 1):
+                for c_idx in range(1, ws.max_column + 1):
+                    val = str(ws.cell(row=r_idx, column=c_idx).value or "")
+                    if not val:
+                        continue
+                    assert abs_drive_re.search(val) is None, f"Drive leak {sname}!R{r_idx}C{c_idx}"
+                    for token in forbidden_substrings:
+                        assert token not in val, f"{token} leak {sname}!R{r_idx}C{c_idx}"
         ws_y = wb["Vàng"]
         assert ws_y.max_row >= 2
         ws_y.cell(row=2, column=27, value="Chấp nhận")
-        wb.save(xlsx_path)
+        wb.save(written["xlsx"])
     finally:
         wb.close()
 
-    csv_rows = list(csv.reader(io.StringIO(render_recon_csv(res))))
-    csv_refs = {val for row in csv_rows[1:] for val in (row[5], row[6]) if val}
-    assert csv_refs == {
-        "inv_01.xml",
-        "accounting.xlsx#BangKe!R2",
-        "inv_02.xml:/HDon/DLHDon",
-        "inv_04.xml#line[2]",
-        "batch.zip!/inv_03.xml#line[1]",
-    }
+    for fmt in ("csv", "json", "md"):
+        encoding = "utf-8-sig" if fmt == "csv" else "utf-8"
+        text = written[fmt].read_text(encoding=encoding)
+        assert abs_drive_re.search(text) is None, f"Drive leak in recon.{fmt}"
+        for token in forbidden_substrings:
+            assert token not in text, f"{token} leak in recon.{fmt}"
+        if fmt in ("csv", "json"):
+            assert "inv_01.xml" in text
 
-    applied = apply_review(res, xlsx_path)
+    applied = apply_review(res, written["xlsx"])
     assert applied.summary.green_count == res.summary.green_count + 1
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        wb_reopen = _load_review_workbook(written["xlsx"])
+        wb_reopen.close()
+    assert not any("Data Validation extension" in str(w.message) for w in caught)
