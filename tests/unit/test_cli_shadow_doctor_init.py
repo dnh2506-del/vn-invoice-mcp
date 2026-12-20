@@ -219,7 +219,7 @@ def test_shadow_help_and_profile_lifecycle(
     assert "WARNING: --verbose-unsafe" in r_over.stderr
     assert json.loads(r_over.stdout)["command"] == "shadow profile"
 
-    # ProfileLeakError -> exit 1 and MUST NOT leave profile.json on disk!
+    # ProfileLeakError -> exit 1 and MUST NOT leave newly written profile.json on disk!
     leaked_out = tmp_path / "leaked_profile.json"
     canary = _make_runtime_canary()
 
@@ -236,6 +236,34 @@ def test_shadow_help_and_profile_lifecycle(
     assert not leaked_out.exists()
     assert canary not in r_leak.stdout
     assert canary not in r_leak.stderr
+
+    # With --overwrite on an EXISTING profile, ProfileLeakError MUST preserve the old file!
+    existing_prof = tmp_path / "existing_keep.json"
+    prior_content = '{"schema_version": "1.0", "preserved": true}\n'
+    existing_prof.write_text(prior_content, encoding="utf-8")
+
+    def _raise_leak_no_write(profile: Any, path: Path, real: Any = None) -> None:
+        raise ProfileLeakError(f"leak detected: {canary}")
+
+    monkeypatch.setattr("vn_invoice_mcp.cli.shadow_cmd.write_profile_json", _raise_leak_no_write)
+    r_leak_over = runner.invoke(
+        app,
+        [
+            "shadow",
+            "profile",
+            str(SYNTH_XML),
+            "--out",
+            str(existing_prof),
+            "--overwrite",
+            "--lang",
+            "en",
+        ],
+    )
+    assert r_leak_over.exit_code == EXIT_FINDINGS
+    assert existing_prof.is_file()
+    assert existing_prof.read_text(encoding="utf-8") == prior_content
+    assert canary not in r_leak_over.stdout
+    assert canary not in r_leak_over.stderr
 
 
 @pytest.mark.unit

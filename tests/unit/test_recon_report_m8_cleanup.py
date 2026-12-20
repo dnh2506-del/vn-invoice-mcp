@@ -192,3 +192,120 @@ def test_state_token_single_location_tamper_detection(tmp_path: Path) -> None:
     bad_zip.write_bytes(b"not-a-zip")
     ok_bad, _ = verify_review_xlsx_state_token(bad_zip, expected)
     assert ok_bad is False
+
+
+@pytest.mark.unit
+def test_display_refs_strip_abs_dirs_preserve_suffix_and_windows_drive(tmp_path: Path) -> None:
+    """`A-ref`/`B-ref` in XLSX/CSV strip absolute dirs safely while keeping raw refs intact."""
+    import csv
+    import io
+
+    from vn_invoice_mcp.recon.report_xlsx import _format_display_ref, render_recon_csv
+
+    assert _format_display_ref(None) == ""
+    assert _format_display_ref("   ") == ""
+    assert _format_display_ref("=CMD|x") == "=CMD|x"
+    assert _format_display_ref("plain_ref") == "plain_ref"
+    assert _format_display_ref("C:/Users/secret/xml/inv_01.xml") == "inv_01.xml"
+    assert (
+        _format_display_ref(r"C:\Users\secret\accounting.xlsx#BangKe!R2")
+        == "accounting.xlsx#BangKe!R2"
+    )
+    assert (
+        _format_display_ref("C:/Users/secret/inv_02.xml:/HDon/DLHDon") == "inv_02.xml:/HDon/DLHDon"
+    )
+    assert (
+        _format_display_ref("C:/Users/secret/batch.zip!/inner/inv_03.xml#line[1]")
+        == "batch.zip!/inv_03.xml#line[1]"
+    )
+    assert _format_display_ref("/tmp/secret/dir/inv_04.xml#line[2]") == "inv_04.xml#line[2]"
+
+    d = date(2026, 8, 10)
+    m1 = make_synthetic_mst("7201")
+    m2 = make_synthetic_mst("7202")
+    raw_a1 = "C:/Users/secret/xml/inv_01.xml"
+    raw_b1 = r"C:\Users\secret\accounting.xlsx#BangKe!R2"
+    raw_a2 = "C:/Users/secret/inv_02.xml:/HDon/DLHDon"
+    raw_b2 = "/tmp/secret/dir/inv_04.xml#line[2]"
+    raw_a3 = "C:/Users/secret/batch.zip!/inner/inv_03.xml#line[1]"
+
+    rows_a = [
+        Row(
+            source_id="a",
+            ref=raw_a1,
+            name="Alpha Co",
+            keys={"tax_code": m1, "invoice_no": "1"},
+            row_date=d,
+            amount=Decimal("1000000"),
+        ),
+        Row(
+            source_id="a",
+            ref=raw_a2,
+            name="Beta Co",
+            keys={"tax_code": m2, "invoice_no": "2"},
+            row_date=d,
+            amount=Decimal("2001000"),
+        ),
+        Row(
+            source_id="a",
+            ref=raw_a3,
+            name="Gamma Co",
+            keys={"tax_code": make_synthetic_mst("7203"), "invoice_no": "3"},
+            row_date=d,
+            amount=Decimal("500000"),
+        ),
+    ]
+    rows_b = [
+        rows_a[0].model_copy(update={"source_id": "b", "ref": raw_b1}),
+        rows_a[1].model_copy(
+            update={"source_id": "b", "ref": raw_b2, "amount": Decimal("2000000")}
+        ),
+    ]
+
+    res = reconcile_rows(rows_a, rows_b)
+    # Raw internal refs inside ReconResult remain untouched
+    assert {r.ref for r in res.rows_a} == {raw_a1, raw_a2, raw_a3}
+    assert {r.ref for r in res.rows_b} == {raw_b1, raw_b2}
+
+    xlsx_path = write_recon_xlsx(res, tmp_path / "refs.xlsx", review_sheet=True)
+    wb = openpyxl.load_workbook(xlsx_path)
+    try:
+        collected_refs: list[str] = []
+        for sname in ("Xanh", "Vàng", "Đỏ"):
+            ws = wb[sname]
+            for r_idx in range(2, ws.max_row + 1):
+                for col_idx in (5, 6):
+                    val = str(ws.cell(row=r_idx, column=col_idx).value or "")
+                    if val:
+                        collected_refs.append(val)
+                        assert "C:/" not in val
+                        assert "C:\\" not in val
+                        assert "/tmp/" not in val
+                        assert "Users/secret" not in val
+        assert set(collected_refs) == {
+            "inv_01.xml",
+            "accounting.xlsx#BangKe!R2",
+            "inv_02.xml:/HDon/DLHDon",
+            "inv_04.xml#line[2]",
+            "batch.zip!/inv_03.xml#line[1]",
+        }
+        # Edit dropdown & verify apply_review still works with original raw refs
+        ws_y = wb["Vàng"]
+        assert ws_y.max_row >= 2
+        ws_y.cell(row=2, column=27, value="Chấp nhận")
+        wb.save(xlsx_path)
+    finally:
+        wb.close()
+
+    csv_rows = list(csv.reader(io.StringIO(render_recon_csv(res))))
+    csv_refs = {val for row in csv_rows[1:] for val in (row[5], row[6]) if val}
+    assert csv_refs == {
+        "inv_01.xml",
+        "accounting.xlsx#BangKe!R2",
+        "inv_02.xml:/HDon/DLHDon",
+        "inv_04.xml#line[2]",
+        "batch.zip!/inv_03.xml#line[1]",
+    }
+
+    applied = apply_review(res, xlsx_path)
+    assert applied.summary.green_count == res.summary.green_count + 1

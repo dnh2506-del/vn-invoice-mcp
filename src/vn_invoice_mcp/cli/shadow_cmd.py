@@ -176,6 +176,7 @@ def shadow_profile_command(
         raise CliInputError(msg("err_shadow_out_exists", resolved_lang, path=safe_out))
 
     _check_real_sources_exist(real_sources, lang=resolved_lang)
+    existed_before = out.is_file()
 
     profile, loaded_real = profile_sources(
         real_sources,
@@ -187,7 +188,7 @@ def shadow_profile_command(
     try:
         write_profile_json(profile, out, real=real_ref)
     except ProfileLeakError as exc:
-        if out.is_file():
+        if not existed_before and out.is_file():
             out.unlink()
         emit_error(msg("err_shadow_profile_leak", resolved_lang))
         raise typer.Exit(EXIT_FINDINGS) from exc

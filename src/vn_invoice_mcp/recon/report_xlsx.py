@@ -181,6 +181,33 @@ def _safe_str(value: str | None, *, allow_signed_number: bool = False) -> str:
     return sanitize_spreadsheet_cell(value, allow_signed_number=allow_signed_number)
 
 
+def _basename_only(path_part: str) -> str:
+    if "!/" in path_part:
+        outer, inner = path_part.split("!/", 1)
+        return f"{_basename_only(outer)}!/{_basename_only(inner)}"
+    normalized = path_part.replace("\\", "/")
+    if "/" not in normalized:
+        return path_part
+    return normalized.rsplit("/", 1)[-1]
+
+
+def _format_display_ref(raw: str | None) -> str:
+    """Shorten directory prefixes in `A-ref`/`B-ref`, keeping suffixes and drive letters safe."""
+    if not raw:
+        return ""
+    text = raw.strip()
+    if not text:
+        return ""
+    if text[0] in ("=", "+", "-", "@"):
+        return raw
+    drive_skip = 2 if len(text) >= 2 and text[0].isalpha() and text[1] == ":" else 0
+    cut_positions = [pos for sep in ("#", ":/") if (pos := text.find(sep, drive_skip)) != -1]
+    if cut_positions:
+        split_at = min(cut_positions)
+        return f"{_basename_only(text[:split_at])}{text[split_at:]}"
+    return _basename_only(text)
+
+
 def _cell_to_text(value: Any) -> str:
     if value is None:
         return ""
@@ -402,8 +429,8 @@ def _build_display_rows(result: ReconResult) -> list[_DisplayRow]:
                 level="group",
                 row_id_a=format_group_row_ids(members_a, id_map.a_ref_to_id),
                 row_id_b=format_group_row_ids(members_b, id_map.b_ref_to_id),
-                a_ref=g.a_ref or "",
-                b_ref=g.b_ref or "",
+                a_ref=_format_display_ref(g.a_ref),
+                b_ref=_format_display_ref(g.b_ref),
                 a_name=g.a_name or "",
                 b_name=g.b_name or "",
                 tax_id=tax_id,
@@ -525,8 +552,8 @@ def _build_display_rows(result: ReconResult) -> list[_DisplayRow]:
                 level="row",
                 row_id_a=rid_a,
                 row_id_b=rid_b,
-                a_ref=m.a_ref or "",
-                b_ref=m.b_ref or "",
+                a_ref=_format_display_ref(m.a_ref),
+                b_ref=_format_display_ref(m.b_ref),
                 a_name=m.a_name or "",
                 b_name=m.b_name or "",
                 tax_id=tax_id,
