@@ -10,7 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from vn_invoice_mcp.shadow.profiler import profile_sources
+from vn_invoice_mcp.models.finding import Finding
+from vn_invoice_mcp.shadow.profiler import _make_sql_authorizer, profile_sources
 
 SYNTHETIC_XML_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "synthetic" / "xml"
 SYNTHETIC_EXCEL_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "synthetic" / "excel"
@@ -213,3 +214,37 @@ def test_profile_edge_cases_cp1258_sql_tail_and_datetime_tz(tmp_path: Path) -> N
     p_csv, _ = profile_sources([csv_path], k=2)
     assert p_csv.tables
     assert p_csv.tables[0].row_count == 2
+
+
+@pytest.mark.security
+def test_sql_authorizer_blocks_sqlite_master_allows_sqlite_sequence(tmp_path: Path) -> None:
+    findings: list[Finding] = []
+    auth = _make_sql_authorizer("dump.sql", findings, lambda: False)
+
+    # Non-DDL UPDATE/DELETE on sqlite_master MUST be denied with SH006.
+    assert auth(sqlite3.SQLITE_UPDATE, "sqlite_master", "sql", "main", None) == sqlite3.SQLITE_DENY
+    assert auth(sqlite3.SQLITE_DELETE, "sqlite_master", None, "main", None) == sqlite3.SQLITE_DENY
+    assert len(findings) == 2
+    assert all(f.code == "SH006_SQL_AUTHORIZER_BLOCKED" for f in findings)
+
+    # UPDATE/DELETE on sqlite_sequence MUST be allowed for AUTOINCREMENT dumps.
+    assert auth(sqlite3.SQLITE_UPDATE, "sqlite_sequence", "seq", "main", None) == sqlite3.SQLITE_OK
+    assert auth(sqlite3.SQLITE_DELETE, "sqlite_sequence", None, "main", None) == sqlite3.SQLITE_OK
+    assert len(findings) == 2
+
+    # End-to-end dump: sqlite_master modification fails while sqlite_sequence succeeds.
+    dump_path = tmp_path / "master_attack.sql"
+    dump_path.write_text(
+        "CREATE TABLE t (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT);\n"
+        "INSERT INTO t (name) VALUES ('ok');\n"
+        "UPDATE sqlite_master SET sql = NULL;\n"
+        "DELETE FROM sqlite_master;\n"
+        "DELETE FROM sqlite_sequence;\n"
+        "INSERT INTO sqlite_sequence VALUES ('t', 10);\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    profile, _ = profile_sources([dump_path])
+    assert len(profile.tables) == 1
+    assert profile.tables[0].row_count == 1
+    assert any(f.code == "SH008_SQL_STATEMENT_ERROR" for f in profile.findings)

@@ -11,6 +11,7 @@ import contextlib
 import hashlib
 import io
 import json
+import re
 import sqlite3
 import unicodedata
 import zipfile
@@ -30,6 +31,8 @@ FIXED_TIMESTAMP_DT = datetime(2020, 1, 1, 0, 0, 0)
 FIXED_ZIP_DATE_TIME: tuple[int, int, int, int, int, int] = (2020, 1, 1, 0, 0, 0)
 FIXED_ZIP_CREATE_SYSTEM = 3
 FIXED_ZIP_EXTERNAL_ATTR = 0o600 << 16
+_MODIFIED_TAG_RE = re.compile(rb"(<dcterms:modified[^>]*>)[^<]*(</dcterms:modified>)")
+_FIXED_ISO_Z = b"2020-01-01T00:00:00Z"
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -52,7 +55,11 @@ def repack_xlsx_deterministic(path: Path) -> None:
     with zipfile.ZipFile(path, mode="r") as reader:
         for info in reader.infolist():
             norm_name = info.filename.replace("\\", "/")
-            raw_entries[norm_name] = reader.read(info.filename)
+            data = reader.read(info.filename)
+            if norm_name == "docProps/core.xml":
+                # openpyxl overwrites dcterms:modified with current UTC time during save().
+                data = _MODIFIED_TAG_RE.sub(rb"\g<1>" + _FIXED_ISO_Z + rb"\g<2>", data)
+            raw_entries[norm_name] = data
 
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, mode="w", compression=zipfile.ZIP_STORED) as writer:

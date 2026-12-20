@@ -7,25 +7,43 @@ import csv
 import io
 import json
 import re
+import shutil
 import sqlite3
 import unicodedata
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import openpyxl
+from pydantic import BaseModel, ConfigDict
 
+from vn_invoice_mcp.audit.engine import audit_invoices
+from vn_invoice_mcp.audit.rules import AuditConfig
 from vn_invoice_mcp.core.dates import parse_date
+from vn_invoice_mcp.core.errors import SecurityBoundaryError
+from vn_invoice_mcp.einvoice.loader import LoadOptions, load_invoices
 from vn_invoice_mcp.einvoice.xml_safe import local_name, parse_xml_safe
+from vn_invoice_mcp.models.finding import Finding, Severity
+from vn_invoice_mcp.models.invoice import StrictDecimal
+from vn_invoice_mcp.shadow.gen_numeric import DEFAULT_REFERENCE_DATE
 from vn_invoice_mcp.shadow.manifest import (
     LEAK_REPORT_FILENAME,
     MANIFEST_FILENAME,
+    read_shadow_manifest,
     sha256_bytes,
     sha256_file,
 )
-from vn_invoice_mcp.shadow.models import LeakIssue, LeakReport, RegenCandidate
+from vn_invoice_mcp.shadow.models import (
+    AmountStats,
+    LeakIssue,
+    LeakReport,
+    RegenCandidate,
+    ShadowProfile,
+)
 from vn_invoice_mcp.shadow.privacy import (
     ProfileLeakError,
     RealReference,
@@ -587,3 +605,375 @@ def verify_leak(
         newline="\n",
     )
     return signed_report
+
+
+# ---------------------------------------------------------------------------
+# Commit 2: Fidelity verification & safe example publishing
+# ---------------------------------------------------------------------------
+
+_DRIVE_PREFIX_RE = re.compile(r"^[A-Za-z]:")
+
+
+class FidelityThresholds(BaseModel):
+    """Frozen statistical fidelity thresholds (relaxed automatically when DP is enabled)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    ks_max: StrictDecimal = Decimal("0.05")
+    rate_diff_max: StrictDecimal = Decimal("0.02")
+    audit_code_diff_max: StrictDecimal = Decimal("0.05")
+    dp_ks_relax: StrictDecimal = Decimal("0.20")
+    dp_rate_relax: StrictDecimal = Decimal("0.10")
+
+
+class FidelityCheck(BaseModel):
+    """Single named fidelity check outcome with exact metric and threshold."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    passed: bool
+    actual: StrictDecimal
+    threshold: StrictDecimal
+    detail: str = ""
+
+
+class FidelityReport(BaseModel):
+    """Complete result returned by `verify_fidelity`."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    passed: bool
+    dp_relaxed: bool = False
+    checks: tuple[FidelityCheck, ...] = ()
+    findings: tuple[Finding, ...] = ()
+
+
+def _ks_at_bin_edges(
+    ref_stats: AmountStats,
+    shadow_amounts: Sequence[Decimal],
+    threshold: Decimal,
+) -> tuple[bool, Decimal, int, int]:
+    """Compare shadow ECDF vs profile CDF ONLY at `bin_edges` via integer cross-multiplication.
+
+    No interpolation between bin edges. Ties are included via `<= edge` (right-continuous ECDF).
+    Returns `(passed, display_stat, max_num, denom)`.
+    """
+    edges = ref_stats.bin_edges
+    ref_counts = ref_stats.bin_counts
+    n_ref = sum(ref_counts)
+    n_shadow = len(shadow_amounts)
+    if n_ref <= 0 or n_shadow <= 0 or len(edges) < 2 or len(ref_counts) != len(edges) - 1:
+        return False, Decimal("1"), 1, 1
+
+    sorted_shadow = sorted(shadow_amounts)
+    c_ref = 0
+    s_idx = 0
+    max_num = 0
+    denom = n_ref * n_shadow
+    for bin_idx in range(len(ref_counts)):
+        c_ref += ref_counts[bin_idx]
+        if bin_idx == len(ref_counts) - 1:
+            s_idx = n_shadow
+        else:
+            edge_upper = Decimal(edges[bin_idx + 1])
+            # Match privacy._bin_index half-open bins [edges[i], edges[i+1]); handles ties cleanly.
+            while s_idx < n_shadow and sorted_shadow[s_idx] < edge_upper:
+                s_idx += 1
+        diff_num = abs(c_ref * n_shadow - s_idx * n_ref)
+        if diff_num > max_num:
+            max_num = diff_num
+
+    # Threshold check strictly without division: max_num <= threshold * (n_ref * n_shadow).
+    passed = Decimal(max_num) <= threshold * Decimal(denom)
+    stat_display = decimal_div(Decimal(max_num), Decimal(denom))
+    return passed, stat_display, max_num, denom
+
+
+def _collect_shadow_tabular_views(shadow_dir: Path) -> list[_TabularView]:
+    views: list[_TabularView] = []
+    for child in sorted(shadow_dir.rglob("*")):
+        if not child.is_file():
+            continue
+        rel = child.relative_to(shadow_dir).as_posix()
+        ext = child.suffix.lower()
+        if ext == ".csv":
+            view = _read_csv_view(child, rel)
+            if view is not None:
+                views.append(view)
+        elif ext in (".xlsx", ".xlsm"):
+            views.extend(_read_xlsx_views(child, rel))
+        elif ext in (".db", ".sqlite", ".sqlite3"):
+            views.extend(_read_sqlite_views(child, rel))
+    return views
+
+
+def _empty_sample_finding(source_ref: str, detail: str) -> Finding:
+    return Finding(
+        code="SH011_FIDELITY_EMPTY_SAMPLE",
+        severity=Severity.ERROR,
+        message_vi=f"Mẫu dữ liệu shadow rỗng khi kiểm tra độ trung thực: {detail}.",
+        message_en=f"Empty shadow sample during fidelity check: {detail}.",
+        source_ref=source_ref,
+    )
+
+
+def verify_fidelity(
+    profile: ShadowProfile,
+    shadow_dir: Path | str,
+    thresholds: FidelityThresholds | None = None,
+    *,
+    reference_date: date = DEFAULT_REFERENCE_DATE,
+) -> FidelityReport:
+    """Compare shadow statistical properties strictly against `profile` (no real data needed)."""
+    root = Path(shadow_dir)
+    thr = thresholds if thresholds is not None else FidelityThresholds()
+    dp_on = profile.dp_epsilon is not None
+    ks_lim = max(thr.ks_max, thr.dp_ks_relax) if dp_on else thr.ks_max
+    rate_lim = max(thr.rate_diff_max, thr.dp_rate_relax) if dp_on else thr.rate_diff_max
+    audit_lim = (
+        max(thr.audit_code_diff_max, thr.dp_rate_relax) if dp_on else thr.audit_code_diff_max
+    )
+
+    checks: list[FidelityCheck] = []
+    findings: list[Finding] = []
+
+    views = _collect_shadow_tabular_views(root)
+    if profile.tables:
+        for tbl_prof in profile.tables:
+            matched_view = next(
+                (
+                    v
+                    for v in views
+                    if v.label.endswith(f"#{tbl_prof.name}") or tbl_prof.name in v.label
+                ),
+                views[0] if views else None,
+            )
+            if matched_view is None or not matched_view.rows:
+                findings.append(_empty_sample_finding(tbl_prof.name, "no matching rows found"))
+                continue
+            col_pos = {name: idx for idx, name in enumerate(matched_view.columns)}
+            n_rows = len(matched_view.rows)
+            for col_prof in tbl_prof.columns:
+                c_idx = col_pos.get(col_prof.name)
+                if c_idx is None:
+                    continue
+                vals = [row[c_idx] if c_idx < len(row) else None for row in matched_view.rows]
+                non_null = [v for v in vals if v is not None and str(v).strip() != ""]
+                null_rate = decimal_div(Decimal(n_rows - len(non_null)), Decimal(n_rows))
+                null_diff = abs(null_rate - col_prof.null_rate)
+                checks.append(
+                    FidelityCheck(
+                        name=f"{tbl_prof.name}.{col_prof.name}.null_rate",
+                        passed=null_diff <= rate_lim,
+                        actual=null_diff,
+                        threshold=rate_lim,
+                    )
+                )
+                norm_seen = [normalize(v) for v in non_null]
+                dup_rate = (
+                    decimal_div(
+                        Decimal(max(0, len(norm_seen) - len(set(norm_seen)))),
+                        Decimal(len(non_null)),
+                    )
+                    if non_null
+                    else Decimal("0")
+                )
+                dup_diff = abs(dup_rate - col_prof.duplicate_rate)
+                checks.append(
+                    FidelityCheck(
+                        name=f"{tbl_prof.name}.{col_prof.name}.duplicate_rate",
+                        passed=dup_diff <= rate_lim,
+                        actual=dup_diff,
+                        threshold=rate_lim,
+                    )
+                )
+                if col_prof.amount_stats is not None:
+                    dec_vals = [d for v in non_null if (d := to_decimal_safe(v)) is not None]
+                    if not dec_vals:
+                        findings.append(
+                            _empty_sample_finding(
+                                f"{tbl_prof.name}.{col_prof.name}", "no numeric values"
+                            )
+                        )
+                        continue
+                    ks_ok, ks_stat, _, _ = _ks_at_bin_edges(col_prof.amount_stats, dec_vals, ks_lim)
+                    checks.append(
+                        FidelityCheck(
+                            name=f"{tbl_prof.name}.{col_prof.name}.amount_ks",
+                            passed=ks_ok,
+                            actual=ks_stat,
+                            threshold=ks_lim,
+                            detail="KS evaluated strictly at bin_edges (no interpolation)",
+                        )
+                    )
+                    neg_rate = decimal_div(
+                        Decimal(sum(1 for d in dec_vals if d < Decimal("0"))),
+                        Decimal(len(dec_vals)),
+                    )
+                    neg_diff = abs(neg_rate - col_prof.amount_stats.negative_rate)
+                    checks.append(
+                        FidelityCheck(
+                            name=f"{tbl_prof.name}.{col_prof.name}.negative_rate",
+                            passed=neg_diff <= rate_lim,
+                            actual=neg_diff,
+                            threshold=rate_lim,
+                        )
+                    )
+
+    if profile.xml_structure is not None:
+        xml_files = sorted(root.rglob("*.xml"))
+        if not xml_files:
+            findings.append(_empty_sample_finding("xml", "no XML files found"))
+        else:
+            loaded = load_invoices(xml_files, LoadOptions(recursive=False))
+            if not loaded.invoices:
+                findings.append(_empty_sample_finding("xml", "no valid parsed invoices"))
+            else:
+                if profile.xml_structure.amount_stats is not None:
+                    xml_amts = [
+                        inv.total_payable
+                        for inv in loaded.invoices
+                        if inv.total_payable is not None
+                    ]
+                    if not xml_amts:
+                        findings.append(
+                            _empty_sample_finding("xml.amount_stats", "no payable totals")
+                        )
+                    else:
+                        ks_ok, ks_stat, _, _ = _ks_at_bin_edges(
+                            profile.xml_structure.amount_stats, xml_amts, ks_lim
+                        )
+                        checks.append(
+                            FidelityCheck(
+                                name="xml.amount_ks",
+                                passed=ks_ok,
+                                actual=ks_stat,
+                                threshold=ks_lim,
+                                detail="KS evaluated strictly at bin_edges (no interpolation)",
+                            )
+                        )
+                audit_res = audit_invoices(
+                    loaded.invoices,
+                    config=AuditConfig(reference_date=reference_date),
+                )
+                inv_n = Decimal(len(loaded.invoices))
+                actual_counts: Counter[str] = Counter(audit_res.summary.by_code)
+                all_codes = sorted(set(profile.xml_structure.audit_code_rates) | set(actual_counts))
+                for code in all_codes:
+                    ref_rate = profile.xml_structure.audit_code_rates.get(code, Decimal("0"))
+                    act_rate = decimal_div(Decimal(actual_counts.get(code, 0)), inv_n)
+                    diff = abs(act_rate - ref_rate)
+                    checks.append(
+                        FidelityCheck(
+                            name=f"xml.audit_code.{code}",
+                            passed=diff <= audit_lim,
+                            actual=diff,
+                            threshold=audit_lim,
+                        )
+                    )
+
+    overall_ok = (not findings) and all(c.passed for c in checks)
+    return FidelityReport(
+        passed=overall_ok,
+        dp_relaxed=dp_on,
+        checks=tuple(checks),
+        findings=tuple(findings),
+    )
+
+
+def _is_unsafe_manifest_key(key: str) -> bool:
+    if not key or "\x00" in key or "\\" in key:
+        return True
+    if key.startswith("/") or _DRIVE_PREFIX_RE.match(key):
+        return True
+    return any(part in ("", ".", "..") for part in key.split("/"))
+
+
+def publish_examples(
+    shadow_dir: Path | str,
+    examples_dir: Path | str,
+    leak_report_path: Path | str | None = None,
+) -> Path:
+    """Safely publish a verified shadow directory to `examples_dir`, refusing any anomaly."""
+    src_root = Path(shadow_dir)
+    dst_root = Path(examples_dir)
+    report_file = (
+        Path(leak_report_path) if leak_report_path is not None else src_root / LEAK_REPORT_FILENAME
+    )
+
+    # 1) Destination must not exist OR must be an empty directory.
+    if dst_root.exists():
+        if not dst_root.is_dir():
+            raise SecurityBoundaryError(f"examples_dir is not a directory: {dst_root}")
+        if any(dst_root.iterdir()):
+            raise SecurityBoundaryError(f"examples_dir is not empty: {dst_root}")
+
+    if not src_root.is_dir():
+        raise SecurityBoundaryError(f"shadow_dir does not exist or is not a directory: {src_root}")
+
+    # 2) Validate leak_report.json (no symlink, passed=True, valid canonical report_sha256).
+    if not report_file.exists() or report_file.is_symlink() or not report_file.is_file():
+        raise SecurityBoundaryError("Missing or invalid leak_report.json")
+    try:
+        report_payload = json.loads(report_file.read_text(encoding="utf-8"))
+        report = LeakReport.model_validate(report_payload)
+    except Exception as exc:
+        raise SecurityBoundaryError(f"Malformed leak_report.json: {exc}") from exc
+
+    if report.passed is not True:
+        raise SecurityBoundaryError("Refusing to publish: leak_report.passed is not True")
+
+    unsigned = dict(report_payload)
+    saved_report_sha = str(unsigned.pop("report_sha256", ""))
+    expected_report_sha = sha256_bytes(_canonical_report_json(unsigned).encode("utf-8"))
+    if not saved_report_sha or saved_report_sha != expected_report_sha:
+        raise SecurityBoundaryError("Refusing to publish: leak_report.report_sha256 mismatch")
+
+    # 3) Validate shadow.manifest.json and manifest_sha256 binding.
+    manifest_file = src_root / MANIFEST_FILENAME
+    if not manifest_file.exists() or manifest_file.is_symlink() or not manifest_file.is_file():
+        raise SecurityBoundaryError("Missing or invalid shadow.manifest.json")
+    try:
+        manifest, manifest_sha = read_shadow_manifest(src_root)
+    except Exception as exc:
+        raise SecurityBoundaryError(f"Malformed shadow.manifest.json: {exc}") from exc
+
+    if manifest.is_synthetic is not True:
+        raise SecurityBoundaryError("Refusing to publish: manifest.is_synthetic is not True")
+    if report.manifest_sha256 != manifest_sha:
+        raise SecurityBoundaryError("Refusing to publish: leak_report.manifest_sha256 mismatch")
+
+    # 4) Validate manifest keys, reject symlinks, verify exact disk file set and SHA-256 digests.
+    for key in manifest.files:
+        if _is_unsafe_manifest_key(key):
+            raise SecurityBoundaryError(f"Refusing to publish: unsafe manifest key '{key}'")
+
+    disk_files: set[str] = set()
+    for entry in src_root.rglob("*"):
+        if entry.is_symlink():
+            raise SecurityBoundaryError(f"Refusing to publish: symlink detected in {src_root}")
+        if entry.is_file():
+            disk_files.add(entry.relative_to(src_root).as_posix())
+
+    expected_disk = set(manifest.files.keys()) | {MANIFEST_FILENAME, LEAK_REPORT_FILENAME}
+    if disk_files != expected_disk:
+        raise SecurityBoundaryError(
+            "Refusing to publish: disk file set does not match manifest.files + metadata"
+        )
+
+    for rel_key, expected_sha in sorted(manifest.files.items()):
+        target = src_root / rel_key
+        if sha256_file(target) != expected_sha:
+            raise SecurityBoundaryError(f"Refusing to publish: SHA-256 mismatch for '{rel_key}'")
+
+    # Ensure report_file copied matches the validated leak report.
+    dst_root.mkdir(parents=True, exist_ok=True)
+    for rel_key in sorted(manifest.files):
+        src_file = src_root / rel_key
+        dst_file = dst_root / rel_key
+        dst_file.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src_file, dst_file)
+    shutil.copy2(manifest_file, dst_root / MANIFEST_FILENAME)
+    shutil.copy2(report_file, dst_root / LEAK_REPORT_FILENAME)
+    return dst_root

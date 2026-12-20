@@ -11,7 +11,7 @@ import re
 import sqlite3
 import unicodedata
 from collections import Counter
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
@@ -92,7 +92,8 @@ _MYSQL_PG_DIALECT_RE = re.compile(
 )
 _CODE_PATTERN_CANDIDATE_RE = re.compile(r"^[A-Za-z]{2,8}[-_/]?\d{3,12}$")
 
-_SQL_ALLOWED_CATALOG_TABLES = frozenset({"sqlite_master", "sqlite_temp_master", "sqlite_sequence"})
+_SQL_MASTER_TABLES = frozenset({"sqlite_master", "sqlite_temp_master"})
+_SQL_SEQUENCE_TABLE = "sqlite_sequence"
 _SQL_BENIGN_PRAGMAS = frozenset({"foreign_keys", "journal_mode", "synchronous"})
 _SQL_FORBIDDEN_FUNCTIONS = frozenset(
     {
@@ -618,6 +619,90 @@ def _load_sqlite_file(path: Path) -> tuple[list[_RawTable], list[Finding]]:
         ]
 
 
+def _make_sql_authorizer(
+    source_ref: str,
+    findings: list[Finding],
+    is_ddl_fn: Callable[[], bool],
+) -> Callable[[int, str | None, str | None, str | None, str | None], int]:
+    """Create a hardened SQLite authorizer blocking `sqlite_master` writes outside DDL."""
+
+    def _authorizer(
+        action: int,
+        arg1: str | None,
+        arg2: str | None,
+        _db_name: str | None,
+        _trigger: str | None,
+    ) -> int:
+        if action in _SQL_DENIED_ACTIONS:
+            findings.append(
+                build_shadow_finding(
+                    "SH006_SQL_AUTHORIZER_BLOCKED",
+                    evidence={"action": str(action)},
+                    source_ref=source_ref,
+                )
+            )
+            return sqlite3.SQLITE_DENY
+        if action == sqlite3.SQLITE_PRAGMA:
+            pragma_name = (arg1 or "").casefold()
+            if pragma_name in _SQL_BENIGN_PRAGMAS:
+                findings.append(
+                    build_shadow_finding(
+                        "SH007_SQL_PRAGMA_IGNORED",
+                        severity=Severity.INFO,
+                        evidence={"pragma": pragma_name},
+                        source_ref=source_ref,
+                    )
+                )
+            else:
+                findings.append(
+                    build_shadow_finding(
+                        "SH006_SQL_AUTHORIZER_BLOCKED",
+                        evidence={"pragma": pragma_name},
+                        source_ref=source_ref,
+                    )
+                )
+            return sqlite3.SQLITE_DENY
+        if action == sqlite3.SQLITE_FUNCTION:
+            fn_name = (arg2 or arg1 or "").casefold()
+            if fn_name in _SQL_FORBIDDEN_FUNCTIONS:
+                findings.append(
+                    build_shadow_finding(
+                        "SH006_SQL_AUTHORIZER_BLOCKED",
+                        evidence={"function": fn_name},
+                        source_ref=source_ref,
+                    )
+                )
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+        if action == sqlite3.SQLITE_DELETE:
+            tbl = (arg1 or "").casefold()
+            if tbl == _SQL_SEQUENCE_TABLE:
+                return sqlite3.SQLITE_OK
+            findings.append(
+                build_shadow_finding(
+                    "SH006_SQL_AUTHORIZER_BLOCKED",
+                    evidence={"action": "DELETE", "table": tbl},
+                    source_ref=source_ref,
+                )
+            )
+            return sqlite3.SQLITE_DENY
+        if action == sqlite3.SQLITE_UPDATE:
+            tbl = (arg1 or "").casefold()
+            if tbl == _SQL_SEQUENCE_TABLE or (tbl in _SQL_MASTER_TABLES and is_ddl_fn()):
+                return sqlite3.SQLITE_OK
+            findings.append(
+                build_shadow_finding(
+                    "SH006_SQL_AUTHORIZER_BLOCKED",
+                    evidence={"action": "UPDATE", "table": tbl},
+                    source_ref=source_ref,
+                )
+            )
+            return sqlite3.SQLITE_DENY
+        return sqlite3.SQLITE_OK
+
+    return _authorizer
+
+
 def _load_sql_dump(path: Path) -> tuple[list[_RawTable], list[Finding]]:
     findings: list[Finding] = []
     size = path.stat().st_size
@@ -676,64 +761,15 @@ def _load_sql_dump(path: Path) -> tuple[list[_RawTable], list[Finding]]:
 
         conn.set_progress_handler(_progress, 10_000)
 
-        def _authorizer(
-            action: int,
-            arg1: str | None,
-            arg2: str | None,
-            _db_name: str | None,
-            _trigger: str | None,
-        ) -> int:
-            if action in _SQL_DENIED_ACTIONS:
-                findings.append(
-                    build_shadow_finding(
-                        "SH006_SQL_AUTHORIZER_BLOCKED",
-                        evidence={"action": str(action)},
-                        source_ref=str(path),
-                    )
-                )
-                return sqlite3.SQLITE_DENY
-            if action == sqlite3.SQLITE_PRAGMA:
-                pragma_name = (arg1 or "").casefold()
-                if pragma_name in _SQL_BENIGN_PRAGMAS:
-                    findings.append(
-                        build_shadow_finding(
-                            "SH007_SQL_PRAGMA_IGNORED",
-                            severity=Severity.INFO,
-                            evidence={"pragma": pragma_name},
-                            source_ref=str(path),
-                        )
-                    )
-                else:
-                    findings.append(
-                        build_shadow_finding(
-                            "SH006_SQL_AUTHORIZER_BLOCKED",
-                            evidence={"pragma": pragma_name},
-                            source_ref=str(path),
-                        )
-                    )
-                return sqlite3.SQLITE_DENY
-            if action == sqlite3.SQLITE_FUNCTION:
-                fn_name = (arg2 or arg1 or "").casefold()
-                if fn_name in _SQL_FORBIDDEN_FUNCTIONS:
-                    findings.append(
-                        build_shadow_finding(
-                            "SH006_SQL_AUTHORIZER_BLOCKED",
-                            evidence={"function": fn_name},
-                            source_ref=str(path),
-                        )
-                    )
-                    return sqlite3.SQLITE_DENY
-                return sqlite3.SQLITE_OK
-            if action in (sqlite3.SQLITE_UPDATE, sqlite3.SQLITE_DELETE):
-                tbl = (arg1 or "").casefold()
-                if tbl in _SQL_ALLOWED_CATALOG_TABLES:
-                    return sqlite3.SQLITE_OK
-                return sqlite3.SQLITE_DENY
-            return sqlite3.SQLITE_OK
-
-        conn.set_authorizer(_authorizer)
+        current_is_ddl = False
+        conn.set_authorizer(_make_sql_authorizer(str(path), findings, lambda: current_is_ddl))
         for idx, stmt in enumerate(statements):
             step_count = 0
+            current_is_ddl = (
+                stmt.lstrip()
+                .upper()
+                .startswith(("CREATE TABLE", "CREATE INDEX", "CREATE UNIQUE INDEX"))
+            )
             try:
                 conn.execute(stmt)
             except sqlite3.Error as exc:

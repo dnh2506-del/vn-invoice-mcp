@@ -49,6 +49,8 @@ def test_xlsx_deterministic_repack_zip_stored(tmp_path: Path) -> None:
             assert info.compress_type == zipfile.ZIP_STORED
             assert info.date_time == (2020, 1, 1, 0, 0, 0)
             assert info.create_system == 3
+        core_xml = zf.read("docProps/core.xml").decode("utf-8")
+        assert ">2020-01-01T00:00:00Z</dcterms:modified>" in core_xml
 
     reopened = openpyxl.load_workbook(p1)
     try:
