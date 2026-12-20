@@ -168,6 +168,11 @@ def test_message_registry_completeness_and_bilingual_findings() -> None:
         "S008_BLOCK_TOTAL_MISMATCH",
         *[f"A{idx:03d}" for idx in range(1, 21)],
         *[rc.value for rc in ReasonCode],
+        "RV01_REVIEW_HASH_MISMATCH",
+        "RV02_REVIEW_INVALID_DECISION",
+        "RV03_REVIEW_INVALID_MATCH_ID",
+        "RV04_REVIEW_MANUAL_FIX_REJECTED",
+        "RV05_REVIEW_FILE_INVALID",
     ]
     for code in expected_codes:
         spec = get_message_spec(code)

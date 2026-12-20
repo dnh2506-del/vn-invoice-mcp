@@ -16,7 +16,10 @@ from vn_invoice_mcp.models import MatchTier, ReasonCode, ReconConfig, Row
 from vn_invoice_mcp.recon.assign import hungarian_max_weight
 from vn_invoice_mcp.recon.blocking import amount_bucket_key, generate_candidates
 from vn_invoice_mcp.recon.engine import reconcile_rows
+from vn_invoice_mcp.recon.explain_diff import explain_diff
 from vn_invoice_mcp.recon.normalize import normalize_row
+from vn_invoice_mcp.recon.report_xlsx import apply_review, write_recon_xlsx
+from vn_invoice_mcp.recon.row_ids import build_row_id_map
 from vn_invoice_mcp.recon.scoring import score_pair
 
 
@@ -172,3 +175,117 @@ def test_property_two_way_permutation_invariance(perm_seed_a: int, perm_seed_b: 
     got = reconcile_rows(shuf_a, shuf_b)
     assert got.row_matches == base.row_matches
     assert got.summary == base.summary
+
+
+@pytest.mark.property
+@settings(max_examples=25, deadline=None)
+@given(
+    decisions_idx=st.lists(
+        st.integers(min_value=0, max_value=6),
+        min_size=3,
+        max_size=3,
+    ),
+    shuffle_seed=st.integers(min_value=0, max_value=10_000),
+)
+def test_property_apply_review_conservation_and_manual_override_invariant(
+    tmp_path_factory: pytest.TempPathFactory,
+    decisions_idx: list[int],
+    shuffle_seed: int,
+) -> None:
+    """Random review decisions always conserve totals & source rows per side, residual == 0."""
+    import openpyxl
+
+    d = date(2026, 7, 15)
+    rows_a = [
+        Row(
+            source_id="a",
+            ref=f"a#{i}",
+            name=f"Công ty TNHH Review {i}",
+            keys={"tax_code": make_synthetic_mst(str(7000 + i)), "invoice_no": str(i + 1)},
+            row_date=d,
+            amount=Decimal(str(1_000_000 + i * 100_000)),
+        )
+        for i in range(3)
+    ]
+    rows_b = [
+        rows_a[i].model_copy(
+            update={
+                "source_id": "b",
+                "ref": f"b#{i}",
+                "amount": Decimal(str(1_000_000 + i * 100_000 + 1000)),
+            }
+        )
+        for i in range(3)
+    ] + [
+        Row(
+            source_id="b",
+            ref="b#free",
+            name="Free Unmatched B",
+            keys={"tax_code": make_synthetic_mst("7999"), "invoice_no": "999"},
+            row_date=date(2025, 1, 1),
+            amount=Decimal("555000"),
+        )
+    ]
+    base = reconcile_rows(rows_a, rows_b)
+    id_map = build_row_id_map(base)
+    b_ids = [
+        id_map.b_ref_to_id["b#0"],
+        id_map.b_ref_to_id["b#1"],
+        id_map.b_ref_to_id["b#2"],
+        id_map.b_ref_to_id["b#free"],
+    ]
+    choice_table = [
+        ("", ""),
+        ("Chấp nhận", ""),
+        ("Từ chối", ""),
+        ("ok?", ""),
+        ("Sửa tay", b_ids[0]),
+        ("Sửa tay", b_ids[1]),
+        ("Sửa tay", b_ids[3]),
+    ]
+
+    tmp_dir = tmp_path_factory.mktemp("rev_prop")
+    xlsx_path = write_recon_xlsx(base, tmp_dir / "review.xlsx", review_sheet=True)
+    wb = openpyxl.load_workbook(xlsx_path, data_only=False)
+    try:
+        ws_y = wb["Vàng"]
+        yellow_rows = [
+            (r_idx, str(ws_y.cell(row=r_idx, column=1).value))
+            for r_idx in range(2, ws_y.max_row + 1)
+        ]
+        # Shuffle decision assignment order across workbook rows to verify determinism
+        order = list(range(len(yellow_rows)))
+        random.Random(shuffle_seed).shuffle(order)
+        for pos, row_pos in enumerate(order):
+            r_idx = yellow_rows[row_pos][0]
+            dec_val, ref_val = choice_table[decisions_idx[pos % len(decisions_idx)]]
+            ws_y.cell(row=r_idx, column=27, value=dec_val)
+            ws_y.cell(row=r_idx, column=28, value=ref_val)
+        wb.save(xlsx_path)
+    finally:
+        wb.close()
+
+    reviewed = apply_review(base, xlsx_path)
+
+    # Effective source rows per side (A and B separately) conserved identically
+    a_refs_after = [m.a_ref for m in reviewed.row_matches if m.a_ref is not None]
+    b_refs_after = [m.b_ref for m in reviewed.row_matches if m.b_ref is not None]
+    assert sorted(a_refs_after) == sorted(r.ref for r in rows_a)
+    assert sorted(b_refs_after) == sorted(r.ref for r in rows_b)
+    assert reviewed.summary.total_amount_a == base.summary.total_amount_a
+    assert reviewed.summary.total_amount_b == base.summary.total_amount_b
+    assert reviewed.summary.rows_a_count == base.summary.rows_a_count
+    assert reviewed.summary.rows_b_count == base.summary.rows_b_count
+
+    exp = explain_diff(reviewed)
+    assert exp.is_fully_explained is True
+    assert exp.unexplained_residual == Decimal("0")
+
+    # Tier invariant: GREEN with |Δ| > tol_green is allowed ONLY when manual_override=True
+    for m in reviewed.row_matches:
+        if (
+            m.tier == MatchTier.GREEN
+            and m.amount_diff is not None
+            and abs(m.amount_diff) > reviewed.config.tol_green_vnd
+        ):
+            assert m.manual_override is True

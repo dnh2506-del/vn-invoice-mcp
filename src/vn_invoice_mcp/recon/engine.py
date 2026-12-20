@@ -22,7 +22,7 @@ from typing import Literal
 from vn_invoice_mcp.core.errors import build_finding, format_message
 from vn_invoice_mcp.core.ids import normalize_invoice_number
 from vn_invoice_mcp.core.ids import tax_code_root as core_tax_code_root
-from vn_invoice_mcp.core.money import money_context, money_sum, round_vnd
+from vn_invoice_mcp.core.money import money_context, money_sum
 from vn_invoice_mcp.models.finding import Finding
 from vn_invoice_mcp.models.invoice import Invoice, RelatedInvoiceKind
 from vn_invoice_mcp.models.recon import (
@@ -45,6 +45,7 @@ from vn_invoice_mcp.recon.normalize import (
     normalize_rows,
     normalize_source_result,
 )
+from vn_invoice_mcp.recon.row_ids import compute_recon_input_hash, to_effective_vnd
 from vn_invoice_mcp.recon.scoring import score_candidates
 from vn_invoice_mcp.recon.sources import SourceLoadResult
 
@@ -289,6 +290,10 @@ def _resolve_chains(
                     a_group_id=row.group_id if side == "a" else None,
                     b_group_id=row.group_id if side == "b" else None,
                     currency=row.currency,
+                    a_currency=row.currency if side == "a" else None,
+                    b_currency=row.currency if side == "b" else None,
+                    a_fx_rate=row.fx_rate if side == "a" else None,
+                    b_fx_rate=row.fx_rate if side == "b" else None,
                 )
             )
             continue
@@ -581,15 +586,9 @@ def _total_amount_vnd(rows: Sequence[Row]) -> Decimal:
     with money_context():
         total = _ZERO
         for row in rows:
-            if row.amount is None:
-                continue
-            cur = (row.currency or "VND").strip().upper() or "VND"
-            if cur == "VND":
-                total += row.amount
-            elif row.fx_rate is not None and row.fx_rate > _ZERO:
-                total += round_vnd(row.amount * row.fx_rate)
-            else:
-                total += row.amount
+            eff = to_effective_vnd(row.amount, row.currency, row.fx_rate)
+            if eff is not None:
+                total += eff
         return total
 
 
@@ -697,6 +696,10 @@ def reconcile_rows(
                 a_group_id=ra.group_id,
                 b_group_id=rb.group_id,
                 currency=pair.candidate.compared_currency or ra.currency,
+                a_currency=ra.currency,
+                b_currency=rb.currency,
+                a_fx_rate=ra.fx_rate,
+                b_fx_rate=rb.fx_rate,
             )
         )
 
@@ -734,6 +737,8 @@ def reconcile_rows(
                 level="row",
                 a_group_id=ra.group_id,
                 currency=ra.currency,
+                a_currency=ra.currency,
+                a_fx_rate=ra.fx_rate,
             )
         )
 
@@ -773,6 +778,8 @@ def reconcile_rows(
                 level="row",
                 b_group_id=rb.group_id,
                 currency=rb.currency,
+                b_currency=rb.currency,
+                b_fx_rate=rb.fx_rate,
             )
         )
 
@@ -825,6 +832,12 @@ def reconcile_rows(
                     a_group_id=gid_a,
                     b_group_id=gid_b,
                     currency=gp.candidate.compared_currency or ga.currency,
+                    a_currency=ga.currency,
+                    b_currency=gb.currency,
+                    a_fx_rate=ga.fx_rate,
+                    b_fx_rate=gb.fx_rate,
+                    a_member_refs=tuple(sorted(members_a.get(gid_a, ()))),
+                    b_member_refs=tuple(sorted(members_b.get(gid_b, ()))),
                 )
             )
         for ga_idx in g_outcome.unmatched_a:
@@ -843,6 +856,9 @@ def reconcile_rows(
                     level="group",
                     a_group_id=gid_a,
                     currency=ga.currency,
+                    a_currency=ga.currency,
+                    a_fx_rate=ga.fx_rate,
+                    a_member_refs=tuple(sorted(members_a.get(gid_a, ()))),
                 )
             )
         for gb_idx in g_outcome.unmatched_b:
@@ -861,9 +877,25 @@ def reconcile_rows(
                     level="group",
                     b_group_id=gid_b,
                     currency=gb.currency,
+                    b_currency=gb.currency,
+                    b_fx_rate=gb.fx_rate,
+                    b_member_refs=tuple(sorted(members_b.get(gid_b, ()))),
                 )
             )
         group_matches.sort(key=_match_sort_key)
+
+    row_matches_with_ids = tuple(
+        m.model_copy(update={"match_id": f"M-{idx:06d}"})
+        for idx, m in enumerate(row_matches, start=1)
+    )
+    group_matches_with_ids = tuple(
+        g.model_copy(update={"match_id": f"G-{idx:06d}"})
+        for idx, g in enumerate(group_matches, start=1)
+    )
+
+    stored_rows_a = tuple(sorted(norm_a, key=canonical_row_key))
+    stored_rows_b = tuple(sorted(norm_b, key=canonical_row_key))
+    input_hash = compute_recon_input_hash(stored_rows_a, stored_rows_b, cfg)
 
     all_findings = sorted(
         [*chain_a.findings, *chain_b.findings],
@@ -882,23 +914,26 @@ def reconcile_rows(
         skipped_summary_b=skipped_b,
         excluded_replaced_a=len(chain_a.excluded_results),
         excluded_replaced_b=len(chain_b.excluded_results),
-        green_count=sum(1 for m in row_matches if m.tier == MatchTier.GREEN),
-        yellow_count=sum(1 for m in row_matches if m.tier == MatchTier.YELLOW),
-        red_count=sum(1 for m in row_matches if m.tier == MatchTier.RED),
-        group_green_count=sum(1 for m in group_matches if m.tier == MatchTier.GREEN),
-        group_yellow_count=sum(1 for m in group_matches if m.tier == MatchTier.YELLOW),
-        group_red_count=sum(1 for m in group_matches if m.tier == MatchTier.RED),
+        green_count=sum(1 for m in row_matches_with_ids if m.tier == MatchTier.GREEN),
+        yellow_count=sum(1 for m in row_matches_with_ids if m.tier == MatchTier.YELLOW),
+        red_count=sum(1 for m in row_matches_with_ids if m.tier == MatchTier.RED),
+        group_green_count=sum(1 for m in group_matches_with_ids if m.tier == MatchTier.GREEN),
+        group_yellow_count=sum(1 for m in group_matches_with_ids if m.tier == MatchTier.YELLOW),
+        group_red_count=sum(1 for m in group_matches_with_ids if m.tier == MatchTier.RED),
         total_amount_a=total_a,
         total_amount_b=total_b,
         total_diff=total_diff,
         candidate_pairs_evaluated=blocking.stats.candidate_count,
     )
     return ReconResult(
-        row_matches=tuple(row_matches),
-        group_matches=tuple(group_matches),
+        row_matches=row_matches_with_ids,
+        group_matches=group_matches_with_ids,
         findings=tuple(all_findings),
         summary=summary,
         config=cfg,
+        rows_a=stored_rows_a,
+        rows_b=stored_rows_b,
+        input_hash=input_hash,
     )
 
 

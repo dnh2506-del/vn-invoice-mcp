@@ -512,6 +512,61 @@ MESSAGE_REGISTRY: dict[str, MessageSpec] = {
         vi="Không khớp (ĐỎ): điểm tương đồng dưới ngưỡng tối thiểu.",
         en="Unmatched (RED): composite similarity score below minimum threshold.",
     ),
+    # ------------------------------------------------------------------
+    # Reconciliation review sheet codes (RV01 - RV05)
+    # ------------------------------------------------------------------
+    "RV01_REVIEW_HASH_MISMATCH": MessageSpec(
+        code="RV01_REVIEW_HASH_MISMATCH",
+        default_severity=Severity.ERROR,
+        vi=(
+            "Từ chối áp dụng file duyệt: thiếu hoặc lệch mã băm SHA-256 đầu vào "
+            "so với kết quả đối soát."
+        ),
+        en=(
+            "Refused to apply review workbook: missing or mismatched SHA-256 input hash "
+            "against reconciliation result."
+        ),
+        fix_hint_vi=(
+            "Xuất lại báo cáo --review-sheet mới nhất từ đúng lần chạy đối soát rồi duyệt lại."
+        ),
+        fix_hint_en=(
+            "Re-export a fresh --review-sheet workbook from the matching reconciliation run."
+        ),
+    ),
+    "RV02_REVIEW_INVALID_DECISION": MessageSpec(
+        code="RV02_REVIEW_INVALID_DECISION",
+        default_severity=Severity.WARN,
+        vi="Quyết định duyệt '{decision}' không hợp lệ; giữ nguyên trạng thái VÀNG.",
+        en="Invalid review decision '{decision}'; row kept as YELLOW.",
+        fix_hint_vi="Chọn một trong 3 giá trị: Chấp nhận, Từ chối, hoặc Sửa tay.",
+        fix_hint_en="Choose one of: Chấp nhận (Accept), Từ chối (Reject), or Sửa tay (Manual fix).",
+    ),
+    "RV03_REVIEW_INVALID_MATCH_ID": MessageSpec(
+        code="RV03_REVIEW_INVALID_MATCH_ID",
+        default_severity=Severity.WARN,
+        vi="Match ID '{match_id}' thiếu, không tồn tại hoặc bị trùng lặp; bỏ qua dòng duyệt.",
+        en="Match ID '{match_id}' is missing, unknown, not YELLOW, or duplicated; row ignored.",
+        fix_hint_vi="Không sửa hoặc nhân bản cột Match ID trên sheet Vàng.",
+        fix_hint_en="Do not edit or duplicate the Match ID column on the YELLOW review sheet.",
+    ),
+    "RV04_REVIEW_MANUAL_FIX_REJECTED": MessageSpec(
+        code="RV04_REVIEW_MANUAL_FIX_REJECTED",
+        default_severity=Severity.WARN,
+        vi="Từ chối lệnh Sửa tay cho '{match_id}': {reason}; giữ nguyên trạng thái VÀNG.",
+        en="Manual fix rejected for '{match_id}': {reason}; kept as YELLOW.",
+        fix_hint_vi="Nhập đúng Row ID dạng A-000001 hoặc B-000001 trỏ tới dòng khả dụng duy nhất.",
+        fix_hint_en=(
+            "Enter a valid Row ID (A-000001 or B-000001) pointing to an available unique row."
+        ),
+    ),
+    "RV05_REVIEW_FILE_INVALID": MessageSpec(
+        code="RV05_REVIEW_FILE_INVALID",
+        default_severity=Severity.ERROR,
+        vi="File duyệt .xlsx không hợp lệ, vượt giới hạn an toàn hoặc không thể đọc: {reason}.",
+        en="Review .xlsx file is invalid, exceeds safety limits, or cannot be read: {reason}.",
+        fix_hint_vi="Kiểm tra file .xlsx duyệt và đóng file nếu đang mở trong Excel.",
+        fix_hint_en="Inspect the review .xlsx file and close it if locked by Excel.",
+    ),
 }
 
 

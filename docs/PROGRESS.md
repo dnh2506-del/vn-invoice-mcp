@@ -3,9 +3,9 @@
 > Always read `AGENTS.md`, `docs/PROGRESS.md`, and `docs/DECISIONS.md` at the start of every session.
 
 ## Current Status
-- **Active Milestone:** `M5` completed; ready for `M6` (`explain_diff.py` + 3-color Excel reconciliation report + `--review-sheet` / `apply-review`) once confirmed to proceed.
-- **Last Completed Milestone:** `M5` (`recon/extract.py`, `recon/normalize.py`, `recon/blocking.py`, `recon/scoring.py`, `recon/assign.py`, `recon/engine.py`, backward-compatible frozen model extensions in `models/recon.py`, unit + Hypothesis property + `5_000 x 5_000` perf tests, zero-`float` AST verified, `92.10%` branch coverage).
-- **Next Action:** Begin `M6`: implement `src/vn_invoice_mcp/recon/explain_diff.py` and `src/vn_invoice_mcp/recon/report_xlsx.py` (with `--review-sheet` / `apply-review` and live Excel formulas matching Python totals).
+- **Active Milestone:** `M6` completed; ready for `M7` (Privacy Shadow Generator) once confirmed to proceed.
+- **Last Completed Milestone:** `M6` (`recon/row_ids.py`, `recon/explain_diff.py`, `recon/report_xlsx.py` with 4-format reports `xlsx`/`json`/`md`/`csv`, `review_sheet=True` dropdown, fixed-point `apply_review()`, backward-compatible frozen extensions in `models/recon.py`, `RV01`–`RV05` bilingual codes, live Excel formula evaluator & XML DataValidation tests, Hypothesis review conservation test, zero-`float` AST verified, `94.45%` total branch coverage across all 12 `recon/` files).
+- **Next Action:** Begin `M7`: implement privacy shadow generator (`profiler`, `privacy`, `generators`, `verify fidelity` & `verify leak`).
 
 ---
 
@@ -19,7 +19,7 @@
 | M3 | Auditor A001–A020 + audit reports (`xlsx`/`json`/`md`/`csv`) | `DONE` | 632 tests passed (mutation-injection 100% `A001`–`A020`, 20-permutation order-invariance, 2 golden snapshots, `xlsx`/`csv` formula-injection & roundtrip); 93.61% branch coverage |
 | M4 | Excel/CSV sources + YAML profiles + `profile inspect` + header/merged-cell/uncalculated-formula handling | `DONE` | 653 tests passed (reads all 4 Excel/CSV role fixtures, `S001`/`S004`/`S005`/`S006`/`S008`/`P010` verified, AST zero-float covers `recon/`); 92.83% branch coverage |
 | M5 | 3-tier reconciliation engine: extractors, blocking, scoring, gates, global assignment, group & replacement/adjustment logic | `DONE` | 701 tests passed (unit + Hypothesis property + `5_000 x 5_000` perf + 20-seed 2-way permutation invariance incl. identical siblings + downward ADJUST +/- variants + AST zero-float); 92.10% branch coverage |
-| M6 | `explain_diff` + 3-color Excel report + `--review-sheet` / `apply-review` | `PENDING` | Live Excel formulas match Python totals; opens cleanly in Excel/LibreOffice |
+| M6 | `explain_diff` + 3-color Excel report + `--review-sheet` / `apply-review` | `DONE` | 719 tests passed (live `COUNTIFS`/`SUMIFS`/`IF` formula evaluator, XML `DataValidation` check, 4-format round-trip, fixed-point `apply_review` + Hypothesis conservation, AST zero-float); 94.45% total branch coverage (all 12 `recon/` files >= 91.93%) |
 | M7 | Privacy shadow: profiler, privacy guarantees, generators (`invoices`/`excel`/`sql`), `verify fidelity` & `verify leak` | `PENDING` | Canary leak caught; fidelity checks pass; seed-deterministic |
 | M8 | Full `vninv` CLI + `doctor` + `init` + Windows UTF-8 & file-lock UX | `PENDING` | All commands documented with `--help` (`vi`/`en`); CLI E2E green |
 | M9 | Local stdio MCP server + path sandbox + redaction + `--shadow-only` + prompt-injection defense | `PENDING` | Stdio MCP E2E green; security & redaction tests pass |
@@ -85,3 +85,12 @@ All checks executed in `.venv` (Python 3.15.2, Windows) passed after adding `scr
 - `.\.venv\Scripts\pytest.exe --disable-socket --cov=vn_invoice_mcp.recon --cov-branch --cov-report=term-missing --cov-report=json:.coverage.recon.json --cov-fail-under=90` -> `705 passed` in `13.18s` (`94.92%` total branch coverage, 2 `syrupy` snapshots passed)
 - `.\.venv\Scripts\python.exe scripts\check_per_file_coverage.py .coverage.recon.json` -> all 9 files in `src/vn_invoice_mcp/recon/` `PASS` (`__init__.py` 100.00%, `assign.py` 98.73%, `blocking.py` 95.79%, `engine.py` 92.78%, `extract.py` 97.98%, `normalize.py` 97.51%, `profiles.py` 96.08%, `scoring.py` 96.81%, `sources.py` 91.93%)
 - `.\.venv\Scripts\python.exe scripts\check_sensitive_data.py` -> clean on all staged files (exit 0)
+
+### M6 Verification (2026-12-20 — `row_ids`, `explain_diff`, 4-Format Reports & Fixed-Point `apply_review`)
+All checks executed in `.venv` (Python 3.15.2, Windows) passed:
+- `.\.venv\Scripts\ruff.exe check .` -> `All checks passed!` (exit 0)
+- `.\.venv\Scripts\ruff.exe format --check .` -> `86 files already formatted` (exit 0)
+- `.\.venv\Scripts\mypy.exe --strict src` -> `Success: no issues found in 41 source files` (exit 0)
+- `.\.venv\Scripts\pytest.exe --disable-socket --cov=vn_invoice_mcp.recon --cov-branch --cov-report=term-missing --cov-report=json:.coverage.recon.json --cov-fail-under=90` -> `719 passed` in `22.58s` (`94.45%` total branch coverage, 2 `syrupy` snapshots passed, `test_no_float_ast.py` green, Hypothesis review conservation test green)
+- `.\.venv\Scripts\python.exe scripts\check_per_file_coverage.py .coverage.recon.json` -> all 12 files in `src/vn_invoice_mcp/recon/` `PASS` (`__init__.py` 100.00%, `assign.py` 98.73%, `blocking.py` 96.32%, `engine.py` 93.30%, `explain_diff.py` 92.84%, `extract.py` 97.98%, `normalize.py` 97.51%, `profiles.py` 96.08%, `report_xlsx.py` 92.83%, `row_ids.py` 97.93%, `scoring.py` 96.81%, `sources.py` 91.93%)
+- `.\.venv\Scripts\python.exe scripts\check_sensitive_data.py` -> clean on all staged M6 files (exit 0)

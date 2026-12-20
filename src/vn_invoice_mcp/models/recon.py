@@ -140,6 +140,15 @@ class MatchResult(BaseModel):
     a_group_id: str | None = None
     b_group_id: str | None = None
     currency: str = "VND"
+    match_id: str | None = None
+    manual_override: bool = False
+    review_note: str = ""
+    a_currency: str | None = None
+    b_currency: str | None = None
+    a_fx_rate: OptionalStrictDecimal = None
+    b_fx_rate: OptionalStrictDecimal = None
+    a_member_refs: tuple[str, ...] = ()
+    b_member_refs: tuple[str, ...] = ()
 
 
 class AuditToleranceConfig(BaseModel):
@@ -295,3 +304,8 @@ class ReconResult(BaseModel):
     findings: tuple[Finding, ...] = ()
     summary: ReconSummary = Field(default_factory=ReconSummary)
     config: ReconConfig = Field(default_factory=ReconConfig)
+    rows_a: tuple[Row, ...] = ()
+    rows_b: tuple[Row, ...] = ()
+    input_hash: str = ""
+    skipped_rows_log: tuple[dict[str, str], ...] = ()
+    source_metadata: dict[str, str] = Field(default_factory=dict)
