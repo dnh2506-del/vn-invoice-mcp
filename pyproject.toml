@@ -44,8 +44,14 @@ dependencies = [
     "python-calamine>=0.2",
     "rapidfuzz>=3.0",
     "pyyaml>=6.0",
-    "mcp>=1.0",
+    "mcp>=2.3.0,<3.0.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/dnh2506-del/vn-invoice-mcp"
+Repository = "https://github.com/dnh2506-del/vn-invoice-mcp"
+Issues = "https://github.com/dnh2506-del/vn-invoice-mcp/issues"
+Changelog = "https://github.com/dnh2506-del/vn-invoice-mcp/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 sql = [
@@ -77,6 +83,35 @@ vninv = "vn_invoice_mcp.cli.app:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/vn_invoice_mcp"]
+exclude = [
+    "**/.coverage*",
+    "**/.env",
+    "**/.env.*",
+    "**/__pycache__",
+    "**/*.pyc",
+]
+
+[tool.hatch.build.targets.wheel.force-include]
+"profiles/example_airline_statement.yaml" = "vn_invoice_mcp/profiles/example_airline_statement.yaml"
+"profiles/example_invoice_request.yaml" = "vn_invoice_mcp/profiles/example_invoice_request.yaml"
+"profiles/example_monthly_sheet.yaml" = "vn_invoice_mcp/profiles/example_monthly_sheet.yaml"
+"profiles/example_standard_table.yaml" = "vn_invoice_mcp/profiles/example_standard_table.yaml"
+
+[tool.hatch.build.targets.sdist]
+exclude = [
+    "/.coverage*",
+    "/.env",
+    "/.env.*",
+    "/dist",
+    "/build",
+    "/.venv",
+    "/.pytest_cache",
+    "/.mypy_cache",
+    "/.ruff_cache",
+    "/.hypothesis",
+    "**/__pycache__",
+    "**/*.pyc",
+]
 
 [tool.ruff]
 target-version = "py311"
@@ -132,3 +167,6 @@ branch = true
 omit = [
     "src/vn_invoice_mcp/shadow/backends_optional.py",
 ]
+
+[tool.coverage.report]
+fail_under = 94

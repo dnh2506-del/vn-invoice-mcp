@@ -205,7 +205,7 @@ def test_taxid_personid_name_contact_address_freetext_and_money_policies() -> No
         redact_rowref(r"C:\secret\a.xlsx#RealSheet!A12", mode="strict", row_counter={}) == "row#1"
     )
     assert redact_rowref("row#5", mode="strict", row_counter={}) == "row#5"
-    assert redact_path(r"C:\Users\alice\invoices\01.xml") == "01.xml"
+    assert redact_path(r"C:\Users\<user>\invoices\01.xml") == "01.xml"
 
     # Regex safety net catches embedded email, phone, branch MST, 10/12-digit IDs.
     net = apply_regex_safety_net("a@b.com 0901234567 9901234569-001 990123456789 1234567890")
@@ -227,7 +227,7 @@ def test_taxid_personid_name_contact_address_freetext_and_money_policies() -> No
         "entries": [
             {
                 "invoice": {
-                    "file": r"C:\Users\alice\inv1.xml",
+                    "file": r"C:\Users\<user>\inv1.xml",
                     "seller": {
                         "name": "Công ty TNHH Ánh Dương",
                         "tax_code": "9901234569",
@@ -388,7 +388,7 @@ def test_budget_paginates_list_and_shrinks_non_list_within_wire_bytes(tmp_path: 
 
 @pytest.mark.security
 def test_errors_never_leak_raw_exception_messages(tmp_path: Path) -> None:
-    secret_msg = "SECRET_XML_PATH_C:\\Users\\victim\\tax.xml:line 42"
+    secret_msg = "SECRET_XML_PATH_C:\\Users\\<user>\\tax.xml:line 42"
     mapped_internal = map_exception_to_error(ValueError(secret_msg))
     assert mapped_internal.code == McpErrorCode.E_INTERNAL
     assert secret_msg not in str(mapped_internal)

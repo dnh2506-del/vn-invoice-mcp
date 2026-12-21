@@ -40,13 +40,22 @@ jobs:
         run: mypy --strict src
 
       - name: Run pytest with socket blocking and coverage
-        run: pytest --cov=vn_invoice_mcp --cov-report=term-missing
+        run: |
+          pytest --disable-socket --cov=vn_invoice_mcp --cov-branch --cov-report=term-missing --cov-report=json:.coverage.ci.json
+          python scripts/check_per_file_coverage.py .coverage.ci.json --prefix src/vn_invoice_mcp --exclude backends_optional.py --min-coverage 90
+
+      - name: Clean coverage artifacts
+        if: always()
+        run: python -c "import pathlib; [p.unlink() for p in pathlib.Path('.').glob('.coverage*') if p.is_file()]"
 
       - name: Audit dependencies with pip-audit
         run: pip-audit
 
       - name: Build distribution package
         run: python -m build
+
+      - name: Verify built wheel and sdist
+        run: python scripts/verify_wheel.py --dist-dir dist
 
       - name: Smoke test CLI
         run: vninv --version

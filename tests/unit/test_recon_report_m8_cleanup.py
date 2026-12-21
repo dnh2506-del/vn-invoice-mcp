@@ -211,13 +211,11 @@ def test_display_refs_strip_abs_dirs_preserve_suffix_and_windows_drive(tmp_path:
     assert shorten_report_paths("=CMD|x") == "=CMD|x"
     assert shorten_report_paths("plain_ref") == "plain_ref"
     assert (
-        shorten_report_paths(
-            r"C:\Users\NGOC HAN\AppData\Local\Temp\dir 1\accounting.xlsx#BangKe!R2"
-        )
+        shorten_report_paths(r"C:\Users\path\AppData\Local\Temp\dir 1\accounting.xlsx#BangKe!R2")
         == "accounting.xlsx#BangKe!R2"
     )
     assert (
-        shorten_report_paths("C:/Users/NGOC HAN/My Docs/inv_01.xml:/HDon/DLHDon")
+        shorten_report_paths("C:/Users/path/My Docs/inv_01.xml:/HDon/DLHDon")
         == "inv_01.xml:/HDon/DLHDon"
     )
     assert (
@@ -226,21 +224,21 @@ def test_display_refs_strip_abs_dirs_preserve_suffix_and_windows_drive(tmp_path:
     )
     assert shorten_report_paths("//fileserver/share/folder space/file.csv") == "file.csv"
     assert (
-        shorten_report_paths("C:/Users/alice/batch.zip!/nested dir/inv_03.xml#line[1]")
+        shorten_report_paths("C:/Users/path/batch.zip!/nested dir/inv_03.xml#line[1]")
         == "batch.zip!/inv_03.xml#line[1]"
     )
     assert (
-        shorten_report_paths("/Users/alice/My Invoices/inv_04.xml#line[2]") == "inv_04.xml#line[2]"
+        shorten_report_paths("/Users/path/My Invoices/inv_04.xml#line[2]") == "inv_04.xml#line[2]"
     )
 
     d = date(2026, 8, 10)
     m1 = make_synthetic_mst("7201")
     m2 = make_synthetic_mst("7202")
-    raw_a1 = "C:/Users/NGOC HAN/My Docs/inv_01.xml"
-    raw_b1 = r"C:\Users\NGOC HAN\AppData\Local\dir 1\accounting.xlsx#BangKe!R2"
+    raw_a1 = "C:/Users/path/My Docs/inv_01.xml"
+    raw_b1 = r"C:\Users\path\AppData\Local\dir 1\accounting.xlsx#BangKe!R2"
     raw_a2 = r"\\fileserver\share\2026 Q4\inv_02.xml:/HDon/DLHDon"
-    raw_b2 = "/Users/alice/My Invoices/inv_04.xml#line[2]"
-    raw_a3 = "C:/Users/alice/batch.zip!/nested dir/inv_03.xml#line[1]"
+    raw_b2 = "/Users/path/My Invoices/inv_04.xml#line[2]"
+    raw_a3 = "C:/Users/path/batch.zip!/nested dir/inv_03.xml#line[1]"
 
     rows_a = [
         Row(

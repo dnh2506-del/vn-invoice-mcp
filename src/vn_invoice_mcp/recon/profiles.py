@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.resources
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
@@ -32,6 +33,34 @@ from vn_invoice_mcp.recon.sources import (
 )
 
 DEFAULT_FUZZY_HEADER_THRESHOLD = Decimal("90")
+
+BUILTIN_PROFILE_FILENAMES: tuple[str, ...] = (
+    "example_airline_statement.yaml",
+    "example_invoice_request.yaml",
+    "example_monthly_sheet.yaml",
+    "example_standard_table.yaml",
+)
+
+
+def iter_builtin_profile_yaml_texts() -> tuple[tuple[str, str], ...]:
+    """Load built-in profile YAML texts independently of `cwd` (wheel or editable checkout)."""
+    pkg_profiles = importlib.resources.files("vn_invoice_mcp").joinpath("profiles")
+    if pkg_profiles.is_dir():
+        packaged: list[tuple[str, str]] = []
+        for entry in sorted(pkg_profiles.iterdir(), key=lambda item: item.name):
+            if entry.is_file() and entry.name.endswith(".yaml"):
+                packaged.append((entry.name, entry.read_text(encoding="utf-8")))
+        if packaged:
+            return tuple(packaged)
+
+    repo_profiles = Path(__file__).resolve().parents[3] / "profiles"
+    if repo_profiles.is_dir():
+        return tuple(
+            (yaml_path.name, yaml_path.read_text(encoding="utf-8"))
+            for yaml_path in sorted(repo_profiles.glob("*.yaml"))
+        )
+    return ()
+
 
 DEFAULT_FIELD_CATALOG: dict[str, ColumnSpec] = {
     "booking_code": ColumnSpec(

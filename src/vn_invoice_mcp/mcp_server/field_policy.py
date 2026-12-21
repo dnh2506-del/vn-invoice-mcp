@@ -21,7 +21,10 @@ from typing import Literal
 import yaml
 
 from vn_invoice_mcp.core.text import normalize_text
-from vn_invoice_mcp.recon.profiles import DEFAULT_FIELD_CATALOG
+from vn_invoice_mcp.recon.profiles import (
+    DEFAULT_FIELD_CATALOG,
+    iter_builtin_profile_yaml_texts,
+)
 
 MoneyScope = Literal["aggregate", "detail"]
 
@@ -56,10 +59,6 @@ class FieldRule:
     untrusted: bool = False
 
 
-def _profiles_dir() -> Path:
-    return Path(__file__).resolve().parents[3] / "profiles"
-
-
 def load_standard_column_labels(profiles_dir: Path | None = None) -> frozenset[str]:
     """Load allow-listed normalized column headers from `profiles/*.yaml` + default catalog."""
     allowed: set[str] = set()
@@ -72,29 +71,37 @@ def load_standard_column_labels(profiles_dir: Path | None = None) -> frozenset[s
             if norm_syn:
                 allowed.add(norm_syn)
 
-    target_dir = _profiles_dir() if profiles_dir is None else profiles_dir
-    if target_dir.is_dir():
-        for yaml_path in sorted(target_dir.glob("*.yaml")):
+    yaml_texts: list[str] = []
+    if profiles_dir is None:
+        yaml_texts = [text for _, text in iter_builtin_profile_yaml_texts()]
+    elif profiles_dir.is_dir():
+        for yaml_path in sorted(profiles_dir.glob("*.yaml")):
             try:
-                raw = yaml.safe_load(yaml_path.read_text(encoding="utf-8"))
-            except (OSError, yaml.YAMLError):
+                yaml_texts.append(yaml_path.read_text(encoding="utf-8"))
+            except OSError:
                 continue
-            if not isinstance(raw, dict):
-                continue
-            columns = raw.get("columns")
-            if not isinstance(columns, dict):
-                continue
-            for col_key, col_spec in columns.items():
-                norm_key = normalize_text(str(col_key))
-                if norm_key:
-                    allowed.add(norm_key)
-                if isinstance(col_spec, dict):
-                    syns = col_spec.get("synonyms")
-                    if isinstance(syns, list):
-                        for syn in syns:
-                            norm_syn = normalize_text(str(syn))
-                            if norm_syn:
-                                allowed.add(norm_syn)
+
+    for yaml_text in yaml_texts:
+        try:
+            raw = yaml.safe_load(yaml_text)
+        except yaml.YAMLError:
+            continue
+        if not isinstance(raw, dict):
+            continue
+        columns = raw.get("columns")
+        if not isinstance(columns, dict):
+            continue
+        for col_key, col_spec in columns.items():
+            norm_key = normalize_text(str(col_key))
+            if norm_key:
+                allowed.add(norm_key)
+            if isinstance(col_spec, dict):
+                syns = col_spec.get("synonyms")
+                if isinstance(syns, list):
+                    for syn in syns:
+                        norm_syn = normalize_text(str(syn))
+                        if norm_syn:
+                            allowed.add(norm_syn)
     return frozenset(allowed)
 
 
