@@ -16,6 +16,7 @@ MONEY_SENSITIVE_DIRS = (
     SRC_ROOT / "recon",
     SRC_ROOT / "shadow",
     SRC_ROOT / "cli",
+    SRC_ROOT / "mcp_server",
 )
 
 
