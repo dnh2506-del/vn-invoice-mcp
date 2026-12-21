@@ -6,6 +6,7 @@ from vn_invoice_mcp.mcp_server.audit_log import ALLOWED_TOOL_NAMES, AuditLogEntr
 from vn_invoice_mcp.mcp_server.budget import (
     ToolSerializedResult,
     build_error_result,
+    build_resource_json,
     build_tool_result,
     fit_response,
     measure_call_tool_result_bytes,
@@ -77,6 +78,8 @@ from vn_invoice_mcp.mcp_server.sandbox import (
     validate_single_segment,
     validate_write_raw_path,
 )
+from vn_invoice_mcp.mcp_server.server import VnInvoiceMcpServer, create_mcp_server
+from vn_invoice_mcp.mcp_server.tools import McpServerState
 from vn_invoice_mcp.mcp_server.untrusted import (
     format_decimal_str,
     sanitize_tree,
@@ -103,6 +106,7 @@ __all__ = [
     "McpAuditLogger",
     "McpErrorCode",
     "McpServerConfig",
+    "McpServerState",
     "McpToolError",
     "RedactMode",
     "RunRecord",
@@ -112,15 +116,18 @@ __all__ = [
     "ToolSerializedResult",
     "VerifiedFile",
     "VerifiedSources",
+    "VnInvoiceMcpServer",
     "apply_regex_safety_net",
     "atomic_write_bytes",
     "build_error_result",
+    "build_resource_json",
     "build_tool_result",
     "catalog_reason_for_code",
     "check_labeled_text_synthetic_ids",
     "check_tabular_synthetic_ids",
     "check_xml_bytes_synthetic_ids",
     "commit_staging_dir",
+    "create_mcp_server",
     "fit_response",
     "format_decimal_str",
     "format_error_payload",

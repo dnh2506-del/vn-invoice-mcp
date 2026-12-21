@@ -37,7 +37,7 @@ from vn_invoice_mcp.mcp_server.sandbox import (
     resolve_read_path,
 )
 from vn_invoice_mcp.recon.profiles import DEFAULT_FIELD_CATALOG
-from vn_invoice_mcp.shadow.manifest import MANIFEST_FILENAME, sha256_bytes
+from vn_invoice_mcp.shadow.manifest import LEAK_REPORT_FILENAME, MANIFEST_FILENAME, sha256_bytes
 from vn_invoice_mcp.shadow.models import ShadowManifest
 
 _T = TypeVar("_T")
@@ -150,7 +150,7 @@ def _load_manifest(
     *,
     max_file_bytes: int,
     error_code: McpErrorCode,
-) -> tuple[ShadowManifest, dict[str, str]]:
+) -> tuple[ShadowManifest, dict[str, str], str, str | None]:
     try:
         size = os.lstat(manifest_path).st_size
     except OSError as exc:
@@ -160,8 +160,17 @@ def _load_manifest(
 
     try:
         raw = manifest_path.read_bytes()
+        manifest_raw_sha = sha256_bytes(raw)
         payload = json.loads(raw.decode("utf-8"))
+        manifest_report_sha: str | None = None
+        if isinstance(payload, dict) and "report_sha256" in payload:
+            raw_rep_sha = payload.pop("report_sha256")
+            if not isinstance(raw_rep_sha, str) or not _HEX_64_RE.fullmatch(raw_rep_sha):
+                raise McpToolError(error_code, reason_code="manifest_invalid")
+            manifest_report_sha = raw_rep_sha.lower()
         manifest = ShadowManifest.model_validate(payload)
+    except McpToolError:
+        raise
     except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValidationError) as exc:
         raise McpToolError(error_code, reason_code="manifest_invalid") from exc
 
@@ -177,7 +186,90 @@ def _load_manifest(
             raise McpToolError(error_code, reason_code="manifest_invalid")
         normalized_map[norm_key] = digest.lower()
 
-    return manifest, normalized_map
+    return manifest, normalized_map, manifest_raw_sha, manifest_report_sha
+
+
+def _verify_leak_report_file(
+    file_path: Path,
+    matched_root: Path,
+    *,
+    max_file_bytes: int,
+    manifest_raw_sha256: str,
+    manifest_report_sha256: str | None,
+    error_code: McpErrorCode,
+) -> None:
+    """Validate companion M7 `leak_report.json` under all 5 compatibility conditions."""
+    # 1. No symlink / reparse point on file or any ancestor below matched_root.
+    _verify_no_symlink_chain(file_path, matched_root, error_code)
+
+    # 2. Resolved path stays inside matched_root.
+    try:
+        resolved = file_path.resolve(strict=True)
+    except (OSError, RuntimeError) as exc:
+        raise McpToolError(error_code, reason_code="symlink_in_manifest_path") from exc
+    try:
+        in_root = resolved.is_relative_to(matched_root)
+    except ValueError:
+        in_root = False
+    if not in_root or not resolved.is_file():
+        raise McpToolError(error_code, reason_code="symlink_in_manifest_path")
+
+    # 3. Bounded size <= max_file_bytes.
+    try:
+        size = os.lstat(resolved).st_size
+    except OSError as exc:
+        raise McpToolError(error_code, reason_code="manifest_invalid") from exc
+    if size > max_file_bytes:
+        raise McpToolError(McpErrorCode.E_PATH_DENIED, reason_code="file_too_large")
+
+    try:
+        with resolved.open("rb") as fh:
+            raw = fh.read(max_file_bytes + 1)
+    except OSError as exc:
+        raise McpToolError(error_code, reason_code="manifest_invalid") from exc
+    if len(raw) > max_file_bytes:
+        raise McpToolError(McpErrorCode.E_PATH_DENIED, reason_code="file_too_large")
+
+    # 4. Valid UTF-8 JSON object.
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise McpToolError(error_code, reason_code="manifest_invalid") from exc
+    if not isinstance(payload, dict):
+        raise McpToolError(error_code, reason_code="manifest_invalid")
+
+    # 5. Hash integrity checks using hmac.compare_digest.
+    if manifest_report_sha256 is not None:
+        actual_raw_sha = sha256_bytes(raw)
+        if not hmac.compare_digest(actual_raw_sha, manifest_report_sha256):
+            raise McpToolError(error_code, reason_code="hash_mismatch")
+
+    embedded_manifest_sha = payload.get("manifest_sha256")
+    if (
+        isinstance(embedded_manifest_sha, str)
+        and embedded_manifest_sha
+        and (
+            not _HEX_64_RE.fullmatch(embedded_manifest_sha)
+            or not hmac.compare_digest(embedded_manifest_sha.lower(), manifest_raw_sha256.lower())
+        )
+    ):
+        raise McpToolError(error_code, reason_code="hash_mismatch")
+
+    embedded_report_sha = payload.get("report_sha256")
+    if isinstance(embedded_report_sha, str) and embedded_report_sha:
+        if not _HEX_64_RE.fullmatch(embedded_report_sha):
+            raise McpToolError(error_code, reason_code="hash_mismatch")
+        unsigned_payload = dict(payload)
+        unsigned_payload.pop("report_sha256", None)
+        import unicodedata
+
+        canonical = unicodedata.normalize(
+            "NFC",
+            json.dumps(unsigned_payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")),
+        )
+        recomputed = sha256_bytes(canonical.encode("utf-8"))
+        if not hmac.compare_digest(recomputed, embedded_report_sha.lower()):
+            raise McpToolError(error_code, reason_code="hash_mismatch")
 
 
 def _read_bounded_sha256(path: Path, max_file_bytes: int, error_code: McpErrorCode) -> str:
@@ -215,13 +307,14 @@ def verify_shadow_manifest(
 ) -> dict[Path, str]:
     """Verify `target` (file or directory) against `shadow.manifest.json` (Layer 1).
 
-    For directories, lists ALL raw entries WITHOUT skipping `.vninv_tmp_*`, excludes ONLY
-    `shadow.manifest.json`, and rejects any unlisted file or stray directory.
+    For directories, lists ALL raw entries WITHOUT skipping `.vninv_tmp_*`, excludes
+    `shadow.manifest.json`, and allows sibling `leak_report.json` ONLY when all 5 M7
+    compatibility & integrity checks pass. Any other unlisted file or stray directory fails closed.
     Returns mapping of `{resolved_file_path: verified_sha256}`.
     """
     manifest_dir = _find_manifest_dir(target, matched_root, error_code)
     manifest_path = manifest_dir / MANIFEST_FILENAME
-    _, files_map = _load_manifest(
+    _, files_map, manifest_raw_sha, manifest_report_sha = _load_manifest(
         manifest_path, max_file_bytes=max_file_bytes, error_code=error_code
     )
 
@@ -241,10 +334,21 @@ def verify_shadow_manifest(
                 raise McpToolError(error_code, reason_code="unlisted_file")
 
         manifest_norm_name = _normalize_manifest_rel(MANIFEST_FILENAME)
+        leak_report_norm_name = _normalize_manifest_rel(LEAK_REPORT_FILENAME)
         for file_path in raw_files:
             rel_posix = file_path.relative_to(manifest_dir).as_posix()
             norm_rel = _normalize_manifest_rel(rel_posix)
             if norm_rel == manifest_norm_name:
+                continue
+            if norm_rel == leak_report_norm_name and norm_rel not in files_map:
+                _verify_leak_report_file(
+                    file_path,
+                    matched_root,
+                    max_file_bytes=max_file_bytes,
+                    manifest_raw_sha256=manifest_raw_sha,
+                    manifest_report_sha256=manifest_report_sha,
+                    error_code=error_code,
+                )
                 continue
             expected = files_map.get(norm_rel)
             if expected is None:

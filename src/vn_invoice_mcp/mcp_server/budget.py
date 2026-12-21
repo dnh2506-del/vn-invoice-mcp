@@ -9,7 +9,7 @@ are NEVER raw-sliced; responses always remain valid JSON with `"truncated": true
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -165,6 +165,26 @@ def fit_response(
     )
 
 
+def _project_items_after_redaction(
+    data: dict[str, Any],
+    *,
+    list_key: str | None,
+    project_item_fields: Collection[str] | None,
+) -> dict[str, Any]:
+    if not project_item_fields or list_key is None or not isinstance(data.get(list_key), list):
+        return data
+    allowed = set(project_item_fields)
+    projected_items: list[Any] = []
+    for item in data[list_key]:
+        if isinstance(item, dict):
+            projected_items.append({k: v for k, v in item.items() if k in allowed})
+        else:
+            projected_items.append(item)
+    updated = dict(data)
+    updated[list_key] = projected_items
+    return updated
+
+
 def build_tool_result(
     payload: Mapping[str, Any],
     *,
@@ -173,8 +193,10 @@ def build_tool_result(
     allow_unredacted: bool = False,
     list_key: str | None = None,
     page: int = 1,
+    page_size: int | None = None,
+    project_item_fields: Collection[str] | None = None,
 ) -> ToolSerializedResult:
-    """Run the complete 1-way pipeline: sanitize -> redact -> truncate+tag -> budget-fit."""
+    """Run the complete 1-way pipeline: sanitize -> redact -> project -> truncate+tag -> budget."""
     # Step 1: Two-pass Cc/Cf/NFKC sanitization on keys and values (no truncation).
     sanitized = sanitize_tree(payload)
     # Step 2: Schema-aware redaction + regex safety net + path shortening.
@@ -184,21 +206,50 @@ def build_tool_result(
         config.redact_mode,
         allow_unredacted=allow_unredacted,
     )
+    # Project requested fields strictly AFTER redaction so DROP fields can never be resurrected.
+    projected = _project_items_after_redaction(
+        redacted,
+        list_key=list_key,
+        project_item_fields=project_item_fields,
+    )
     # Step 3: Post-redaction truncation (never splits a masked MST/CCCD).
     truncated = truncate_untrusted_tree(
-        redacted,
+        projected,
         max_text_field_chars=config.max_text_field_chars,
         exempt_keys=_EXEMPT_TRUNCATION_KEYS,
     )
     # Step 4: Full wire byte-budget enforcement with pagination and valid JSON fallback.
+    effective_page_size = (
+        config.max_rows_per_page
+        if page_size is None
+        else max(1, min(page_size, config.max_rows_per_page))
+    )
     return fit_response(
         truncated,
         redact_mode=config.redact_mode,
         max_response_bytes=config.max_response_bytes,
-        max_rows_per_page=config.max_rows_per_page,
+        max_rows_per_page=effective_page_size,
         list_key=list_key,
         page=page,
     )
+
+
+def build_resource_json(
+    payload: Mapping[str, Any],
+    *,
+    model_name: str,
+    config: McpServerConfig,
+    allow_unredacted: bool = False,
+) -> str:
+    """Serialize a resource payload through the exact same 4-step one-way pipeline."""
+    serialized = build_tool_result(
+        payload,
+        model_name=model_name,
+        config=config,
+        allow_unredacted=allow_unredacted,
+    )
+    envelope = serialized.result.structured_content
+    return json.dumps(envelope, ensure_ascii=False, separators=(",", ":"))
 
 
 def build_error_result(

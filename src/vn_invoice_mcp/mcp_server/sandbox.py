@@ -150,9 +150,14 @@ def _match_root(candidate: Path, roots: tuple[Path, ...]) -> Path | None:
     return None
 
 
-def _check_read_extension(path: Path, *, allow_manifest_json: bool) -> None:
+def _check_read_extension(
+    path: Path,
+    *,
+    allow_manifest_json: bool,
+    extra_extensions: frozenset[str] = frozenset(),
+) -> None:
     suffix = path.suffix.lower()
-    if suffix in ALLOWED_READ_EXTENSIONS:
+    if suffix in ALLOWED_READ_EXTENSIONS or suffix in extra_extensions:
         return
     if allow_manifest_json and path.name.casefold() == MANIFEST_FILENAME.casefold():
         return
@@ -174,6 +179,7 @@ def resolve_read_path(
     *,
     allow_dir: bool = True,
     allow_manifest_json: bool = False,
+    extra_extensions: frozenset[str] = frozenset(),
 ) -> tuple[Path, Path]:
     """Validate and resolve a read path inside `config.roots`, returning `(resolved, root)`."""
     raw_str = str(raw)
@@ -196,7 +202,11 @@ def resolve_read_path(
     if not resolved.is_file():
         raise McpToolError(McpErrorCode.E_PATH_DENIED, reason_code="unsupported_file_type")
 
-    _check_read_extension(resolved, allow_manifest_json=allow_manifest_json)
+    _check_read_extension(
+        resolved,
+        allow_manifest_json=allow_manifest_json,
+        extra_extensions=extra_extensions,
+    )
     _check_file_size(resolved, config.max_file_bytes)
     return resolved, matched_root
 
