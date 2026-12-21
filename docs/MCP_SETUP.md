@@ -6,7 +6,7 @@
 
 ## 1. Cấu hình JSON sẵn dùng trên Windows 11
 
-> **Khuyến nghị quan trọng:** Luôn truyền `--roots` tường minh tới thư mục dữ liệu riêng (ví dụ `D:\\InvoiceData\\shadow`). Nếu bỏ trống `--roots`, máy chủ mặc định lấy thư mục hiện tại (`cwd`) và sẽ **từ chối fail-closed** nếu `cwd` là gốc ổ đĩa (`C:\\`, `D:\\`), thư mục người dùng (`home`), thư mục hệ thống (`C:\\Windows`, `C:\\Program Files`, ...) hoặc chứa `AppData`, `.ssh`, `.aws`, `.gnupg`, `.config`, `.kube`, `.docker`.
+> **Khuyến nghị quan trọng:** Luôn truyền `--roots` tường minh tới thư mục dữ liệu riêng (ví dụ `C:\\path\\to\\invoices\\shadow`). Nếu bỏ trống `--roots`, máy chủ mặc định lấy thư mục hiện tại (`cwd`) và sẽ **từ chối fail-closed** nếu `cwd` là gốc ổ đĩa (`C:\\`, `D:\\`), thư mục người dùng (`home`), thư mục hệ thống (`C:\\Windows`, `C:\\Program Files`, ...) hoặc chứa `AppData`, `.ssh`, `.aws`, `.gnupg`, `.config`, `.kube`, `.docker`.
 
 ### Claude Desktop (`%APPDATA%\Claude\claude_desktop_config.json`)
 
@@ -14,13 +14,13 @@
 {
   "mcpServers": {
     "vn-invoice-mcp": {
-      "command": "D:\\Projects\\vn-invoice-mcp\\.venv\\Scripts\\python.exe",
+      "command": "C:\\path\\to\\vn-invoice-mcp\\.venv\\Scripts\\python.exe",
       "args": [
         "-m",
         "vn_invoice_mcp",
         "mcp",
         "--roots",
-        "D:\\InvoiceData\\shadow",
+        "C:\\path\\to\\invoices\\shadow",
         "--shadow-only",
         "--redact",
         "strict",
@@ -40,11 +40,11 @@
 {
   "mcpServers": {
     "vn-invoice-mcp": {
-      "command": "D:\\Projects\\vn-invoice-mcp\\.venv\\Scripts\\vninv.exe",
+      "command": "C:\\path\\to\\vn-invoice-mcp\\.venv\\Scripts\\vninv.exe",
       "args": [
         "mcp",
         "--roots",
-        "D:\\InvoiceData\\shadow",
+        "C:\\path\\to\\invoices\\shadow",
         "--shadow-only",
         "--redact",
         "strict"
@@ -60,13 +60,13 @@
 {
   "mcpServers": {
     "vn-invoice-mcp": {
-      "command": "D:\\Projects\\vn-invoice-mcp\\.venv\\Scripts\\python.exe",
+      "command": "C:\\path\\to\\vn-invoice-mcp\\.venv\\Scripts\\python.exe",
       "args": [
         "-m",
         "vn_invoice_mcp",
         "mcp",
         "--roots",
-        "D:\\InvoiceData\\work",
+        "C:\\path\\to\\invoices\\work",
         "--redact",
         "strict",
         "--read-only"
@@ -76,7 +76,7 @@
 }
 ```
 
-> Có thể lặp lại `--roots` nhiều lần (ví dụ `"--roots", "D:\\DataA", "--roots", "D:\\DataB"`).
+> Có thể lặp lại `--roots` nhiều lần (ví dụ `"--roots", "C:\\path\\to\\data-a", "--roots", "C:\\path\\to\\data-b"`).
 
 ---
 

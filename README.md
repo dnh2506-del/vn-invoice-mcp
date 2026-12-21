@@ -1,77 +1,108 @@
 # vn-invoice-mcp
 
-> Bộ công cụ đọc hóa đơn điện tử Việt Nam (XML), kiểm toán toán học chuẩn `Decimal`, đối soát mờ 3 tầng (XML ↔ Excel / Excel ↔ Excel), sinh dữ liệu giả bảo toàn quyền riêng tư (Shadow), chạy qua CLI (`vninv`) và MCP Server cục bộ.
+> Bộ công cụ đọc hóa đơn điện tử Việt Nam (XML/ZIP), kiểm toán toán học chuẩn `Decimal`, đối soát mờ 3 tầng (XML ↔ Excel / Excel ↔ Excel), sinh dữ liệu giả bảo toàn quyền riêng tư (Shadow), chạy qua CLI (`vninv`) và MCP Server cục bộ (`stdio`).
 
-**100% chạy cục bộ · Lõi tính toán xác định (0 token AI) · Bảo vệ bằng `Decimal`**
-
----
-
-## Tính năng theo lộ trình (v1.1 Spec)
-1. **Parser & Math Auditor (`einvoice/`, `audit/`):** Đọc XML nhiều nhà cung cấp (version-agnostic: TT 78/2021, TT 32/2025, TT 91/2026, QĐ 1233/QĐ-CT `2.1.0`/`2.1.1`, XMLDSig/XAdES), kiểm tra 20 quy tắc toán học và tuân thủ `A001`–`A020`, đọc số tiền bằng chữ tiếng Việt.
-2. **3-Tier Fuzzy Reconciler (`recon/`):** Ánh xạ cột Excel/CSV qua YAML profile linh hoạt, chuẩn hóa tiếng Việt (bao gồm `đ`/`Đ` và dạng pháp lý), đối soát 2 cấp (dòng & nhóm hóa đơn), phân loại **Xanh / Vàng / Đỏ**, giải thích chênh lệch (`explain_diff`), xuất báo cáo Excel công thức sống + `--review-sheet`.
-3. **Privacy Shadow Generator (`shadow/`):** Tách 2 bước (`profile` chỉ giữ thống kê -> `generate` dữ liệu giả cho XML/Excel/SQL), kiểm tra độ trung thực thống kê (`verify fidelity`) và chống rò rỉ dữ liệu thật (`verify leak`).
-4. **CLI & Local MCP Server (`cli/`, `mcp_server/`):** Giao diện `vninv` cho kế toán/vận hành và MCP server qua `stdio` có sandbox đường dẫn, che dữ liệu (`strict` mặc định), chế độ `--shadow-only` và chống prompt injection.
+**v0.1.0 · 100% chạy cục bộ · Lõi tính toán xác định (0 token AI) · `Decimal`-only**
 
 ---
 
-## Cài đặt môi trường phát triển (Windows PowerShell)
+## Tổng quan 4 module
+
+1. **Parser & Math Auditor (`einvoice/`, `audit/`):** Đọc XML/ZIP an toàn (chống XXE, billion laughs, zip bomb, zip-slip), không phụ thuộc phiên bản (TT 78/2021, TT 32/2025, TT 91/2026, QĐ 1233/QĐ-CT `2.1.0`/`2.1.1`, kiểm tra cấu trúc XMLDSig/XAdES và xác minh mật mã tùy chọn qua `[crypto]`), kiểm tra 20 quy tắc toán học và tuân thủ `A001`–`A020`, đối chiếu số tiền bằng chữ tiếng Việt.
+2. **3-Tier Fuzzy Reconciler (`recon/`):** Ánh xạ cột Excel/CSV bằng YAML profile linh hoạt (4 profile mẫu đóng gói sẵn trong package, nạp độc lập `cwd`), chuẩn hóa tiếng Việt (`đ`/`Đ`, dạng pháp lý), đối soát 2 cấp (dòng và nhóm hóa đơn), phân loại **Xanh / Vàng / Đỏ**, giải thích chênh lệch (`explain_diff`), xuất báo cáo Excel công thức sống + `--review-sheet` / `apply-review`.
+3. **Privacy Shadow Generator (`shadow/`):** Tách 2 pha (`profile` chỉ lưu thống kê với k-anonymity và Laplace DP tùy chọn -> `generate` dữ liệu giả XML/Excel/SQL), kiểm định độ trung thực (`verify fidelity`) và chống rò rỉ dữ liệu thật (`verify leak`).
+4. **CLI & Local MCP Server (`cli/`, `mcp_server/`):** Giao diện `vninv` cho kế toán/vận hành và MCP server cục bộ qua `stdio` (8 tools, 3 resources, 2 prompt templates), sandbox đường dẫn `--roots` fail-closed, mặc định che dữ liệu (`--redact strict`), chế độ `--shadow-only`, `--read-only`, và chống indirect prompt injection.
+
+---
+
+## Cài đặt
+
+Yêu cầu Python `>=3.11` (ma trận CI: `3.11`, `3.12`, `3.13` trên Windows và Linux).
 
 ```powershell
+# Cài bản chuẩn
+python -m pip install vn-invoice-mcp
+
+# Tùy chọn mở rộng (lazy import, không bắt buộc)
+python -m pip install "vn-invoice-mcp[crypto]"   # Xác minh mật mã chữ ký số (signxml + cryptography)
+python -m pip install "vn-invoice-mcp[sql]"      # Đọc nguồn .duckdb cho shadow profiling
+python -m pip install "vn-invoice-mcp[parquet]"  # Đọc nguồn .parquet cho shadow profiling
+
+# Môi trường phát triển cục bộ (Windows PowerShell)
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 .\.venv\Scripts\vninv.exe --version
 ```
 
-Chạy kiểm tra chất lượng:
+Kiểm tra chất lượng cục bộ:
 
 ```powershell
-.\.venv\Scripts\ruff.exe check .
-.\.venv\Scripts\ruff.exe format --check .
-.\.venv\Scripts\mypy.exe --strict src
-.\.venv\Scripts\pytest.exe
+.\.venv\Scripts\python.exe -m ruff check src tests scripts
+.\.venv\Scripts\python.exe -m ruff format --check .
+.\.venv\Scripts\python.exe -m mypy --strict src
+.\.venv\Scripts\python.exe -m pytest --disable-socket
 ```
 
-## Sử dụng CLI `vninv` (M8–M9)
+---
 
-Các lệnh hiện có:
+## Quickstart CLI & MCP
 
 ```powershell
-# Kiểm tra phiên bản và môi trường offline
-.\.venv\Scripts\vninv.exe --version
-.\.venv\Scripts\vninv.exe doctor
+# Kiểm tra môi trường offline và khởi tạo cấu hình mẫu + .gitignore an toàn
+vninv doctor
+vninv init C:\path\to\workspace
 
-# Khởi tạo tolerance.yaml, recon_config.yaml, .gitignore an toàn và pre-commit.sample
-.\.venv\Scripts\vninv.exe init .
-
-# Đọc & trích xuất hóa đơn XML/ZIP (xuất xlsx,json,md,csv; bỏ trống --out chỉ xem tóm tắt)
-.\.venv\Scripts\vninv.exe parse .\xml_hoa_don --out .\ket_qua_parse --format xlsx,json,md,csv
+# Đọc & trích xuất hóa đơn XML/ZIP (xuất xlsx,json,md,csv)
+vninv parse C:\path\to\invoices --out C:\path\to\out_parse --format xlsx,json,md,csv
 
 # Kiểm toán toán học & tuân thủ A001-A020
-.\.venv\Scripts\vninv.exe audit .\xml_hoa_don --config .\tolerance.yaml --out .\ket_qua_audit --fail-on error
+vninv audit C:\path\to\invoices --config C:\path\to\workspace\tolerance.yaml --out C:\path\to\out_audit --fail-on error
 
-# Kiểm tra bố cục bảng tính Excel/CSV và sinh profile YAML mẫu
-.\.venv\Scripts\vninv.exe profile inspect .\bang_chuan.xlsx --write-profile .\profile.yaml
+# Khảo sát bố cục Excel/CSV và sinh profile YAML mẫu
+vninv profile inspect C:\path\to\bang_chuan.xlsx --write-profile C:\path\to\profile.yaml
 
-# Đối soát 3 màu (Xanh/Vàng/Đỏ) + tạo sheet duyệt tay kèm recon_state.json
-.\.venv\Scripts\vninv.exe recon --a .\xml_hoa_don --b .\bang_chuan.xlsx --out .\ket_qua --review-sheet
+# Đối soát 3 màu (Xanh/Vàng/Đỏ) kèm sheet duyệt tay & recon_state.json
+vninv recon --a C:\path\to\invoices --b C:\path\to\bang_chuan.xlsx --out C:\path\to\out_recon --review-sheet
+vninv recon apply-review C:\path\to\out_recon\recon_report.xlsx --out C:\path\to\out_final
 
-# Áp dụng quyết định duyệt tay từ sheet Vàng sau khi sửa dropdown và Save
-.\.venv\Scripts\vninv.exe recon apply-review .\ket_qua\recon_report.xlsx --out .\ket_qua_sau_duyet
+# Sinh & kiểm định dữ liệu shadow bảo toàn quyền riêng tư
+vninv shadow profile C:\path\to\real_data --out C:\path\to\profile.json --k 5 --dp-epsilon 1.0
+vninv shadow generate recon-pair --profile C:\path\to\profile.json --rows 60 --seed 42 --out C:\path\to\shadow_out
+vninv shadow verify fidelity C:\path\to\profile.json C:\path\to\shadow_out
+vninv shadow verify leak C:\path\to\shadow_out --real C:\path\to\real_data --profile C:\path\to\profile.json
 
-# Sinh và kiểm định dữ liệu shadow bảo toàn quyền riêng tư (2 pha tách biệt)
-.\.venv\Scripts\vninv.exe shadow profile .\du_lieu_that --out .\profile.json --k 5 --dp-epsilon 1.0
-.\.venv\Scripts\vninv.exe shadow generate recon-pair --profile .\profile.json --rows 60 --seed 42 --out .\shadow_out
-.\.venv\Scripts\vninv.exe shadow verify fidelity .\profile.json .\shadow_out
-.\.venv\Scripts\vninv.exe shadow verify leak .\shadow_out --real .\du_lieu_that --profile .\profile.json
 # Chạy MCP Server cục bộ qua stdio (khuyến nghị truyền --roots tường minh)
-.\.venv\Scripts\vninv.exe mcp --roots .\shadow_out --shadow-only --redact strict --read-only
+vninv mcp --roots C:\path\to\shadow_out --shadow-only --redact strict --read-only
 ```
 
-Hướng dẫn cấu hình JSON MCP cho Claude Desktop, Cursor và Antigravity trên Windows 11 xem tại [docs/MCP_SETUP.md](docs/MCP_SETUP.md).
+- Hướng dẫn cấu hình JSON MCP cho Claude Desktop, Cursor và Antigravity: [docs/MCP_SETUP.md](docs/MCP_SETUP.md)
+- Mô hình quyền riêng tư, giới hạn DP/SHA-256 và quy trình phát hành dữ liệu giả: [docs/PRIVACY_MODEL.md](docs/PRIVACY_MODEL.md)
+- Chính sách bảo mật: [SECURITY.md](SECURITY.md)
 
-Cờ chung: `--lang vi|en` (mặc định `vi`, chỉ đổi thông điệp console và trường `message` của JSON; tiêu đề file báo cáo giữ tiếng Việt), `--json` (stdout chỉ in JSON hợp lệ), `--overwrite` (ghi đè đúng tên file kết quả; nếu bỏ qua khi đã có file thì tự tạo thư mục con timestamp `YYYYMMDD_HHMMSS`), `--verbose-unsafe` (in cảnh báo đỏ ra `stderr` khi hiển thị đường dẫn đầy đủ).
+Cờ chung: `--lang vi|en` (mặc định `vi`), `--json` (stdout chỉ in JSON hợp lệ), `--overwrite` (ghi đè đúng tên file kết quả thay vì tạo thư mục con timestamp), `--verbose-unsafe` (in cảnh báo khi hiển thị đường dẫn đầy đủ).
 
-Mã thoát: `0` thành công; `1` phát hiện finding/rò rỉ/lỗi vượt ngưỡng; `2` sai tham số; `3` lỗi đầu vào / `PermissionError` (gợi ý đóng Excel trên Windows) / `state_token` lệch; `4` lỗi nội bộ; `130` hủy bằng `Ctrl+C`.
+Mã thoát: `0` thành công; `1` có finding/rò rỉ vượt ngưỡng; `2` sai tham số; `3` lỗi đầu vào / `PermissionError` (gợi ý đóng Excel) / lệch `state_token`; `4` lỗi nội bộ; `130` hủy bằng `Ctrl+C`.
+
+---
+
+## Dữ liệu mẫu & giới hạn đã biết
+
+- Toàn bộ MST và CCCD trong fixture/demo của repository đều là **dữ liệu synthetic**: MST doanh nghiệp dùng đầu `99...` (hợp checksum mod-11) và CCCD cá nhân synthetic dùng đầu `990...`. Repository **không** chứa hóa đơn thật.
+- Các mục gắn nhãn `[VERIFY]` đặc thù theo nhà cung cấp hóa đơn / `PBan 2.1.1` / `TChat` / `TTCKTMai` / `TTHDLQuan` hiện đang ở trạng thái `PENDING_REAL_SAMPLE` với cơ chế fallback chịu lỗi an toàn; xem danh sách đầy đủ tại [docs/DECISIONS.md](docs/DECISIONS.md).
+- Các gói tùy chọn `[crypto]`, `[sql]`, `[parquet]` không bắt buộc khi chạy `vninv doctor`; nếu thiếu sẽ chỉ báo trạng thái `INFO`.
+
+---
+
+## Roadmap (Hậu M10)
+
+Các hạng mục sau **không** thuộc phạm vi `v0.1.0` (M0–M10):
+- **M11:** Excel One-Click Add-in
+- **M12:** 3-Way Matching & C&B/HCNS
+- `sql-shadow-mcp`
+- `ZeroQuota-Judge`
+
+---
 
 ## Trạng thái dự án
-Xem tiến độ chi tiết tại [docs/PROGRESS.md](docs/PROGRESS.md) và các quyết định kỹ thuật tại [docs/DECISIONS.md](docs/DECISIONS.md).
+
+Xem tiến độ chi tiết tại [docs/PROGRESS.md](docs/PROGRESS.md), lịch sử quyết định kỹ thuật tại [docs/DECISIONS.md](docs/DECISIONS.md), và lịch sử phát hành tại [CHANGELOG.md](CHANGELOG.md).

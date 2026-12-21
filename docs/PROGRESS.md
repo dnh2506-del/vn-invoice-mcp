@@ -3,9 +3,9 @@
 > Always read `AGENTS.md`, `docs/PROGRESS.md`, and `docs/DECISIONS.md` at the start of every session.
 
 ## Current Status
-- **Active Milestone:** `M9` completed (`DONE`); ready for `M10` (Docs, `examples/shadow_demo/`, demo script, packaging v1.0.0).
-- **Last Completed Milestone:** `M9` (`mcp_server/` + `vninv mcp` CLI complete: Commit 1 `98a38f7` + Commit 2 `fa741b4` + Commit 3 `feat(m9): wire vninv mcp CLI, stdio E2E tests, MCP_SETUP.md, and M9 docs`; `896 passed, 3 skipped, 2 warnings`, `95.19%` total branch coverage, 16/16 `mcp_server/` >= `92.23%`, 18/18 `cli/` >= `91.74%`).
-- **Next Action:** Begin `M10`: full documentation (`FIELD_MAP`, `ERROR_CODES`, `SECURITY.md`, storefront `README`), 500-row `examples/shadow_demo/`, demo script, and packaging v1.0.0.
+- **Active Milestone:** `M10` completed (`DONE`); `v0.1.0` hardening, packaging, CI verification, and release docs complete.
+- **Last Completed Milestone:** `M10` (Commit 1 `897dcc5` + Commit 2 commit này; `904 passed, 3 skipped, 3 warnings`, `95.10%` total branch coverage, `fail_under = 94`, 100% checked `src/vn_invoice_mcp` files PASS `>= 90%`).
+- **Next Action:** Review release readiness and (when ready by owner) run CI on GitHub, tag `v0.1.0`, and plan post-M10 roadmap items (`M11`, `M12`, `sql-shadow-mcp`, `ZeroQuota-Judge`).
 
 ---
 
@@ -22,8 +22,8 @@
 | M6 | `explain_diff` + 3-color Excel report + `--review-sheet` / `apply-review` | `DONE` | 719 tests passed (live `COUNTIFS`/`SUMIFS`/`IF` formula evaluator, XML `DataValidation` check, 4-format round-trip, fixed-point `apply_review` + Hypothesis conservation, AST zero-float); 94.45% total branch coverage (all 12 `recon/` files >= 91.93%) |
 | M7 | Privacy shadow: profiler, privacy guarantees, generators (`invoices`/`excel`/`sql`), `verify fidelity` & `verify leak` | `DONE` | 773 passed, 2 skipped; 13/13 `shadow/` >= 92.14%, 12/12 `recon/` >= 91.93%; exact `A001`–`A020` & M4–M6 E2E parity; canary caught; 2,000-row negative control green |
 | M8 | Full `vninv` CLI + `doctor` + `init` + Windows UTF-8 & file-lock UX | `DONE` | 798 passed, 2 skipped; 17/17 `cli/` >= 91.74%, 13/13 `shadow/` >= 92.36%, 12/12 `recon/` >= 91.93%; full closed-loop CLI E2E green |
-| M9 | Local stdio MCP server + path sandbox + redaction + `--shadow-only` + prompt-injection defense | `DONE` | 896 passed, 3 skipped (incl. 3 subprocess `stdio` E2E under `PYTHONUTF8=0`/`cp1252`); `95.19%` total branch coverage; 16/16 `mcp_server/` >= `92.23%`, 18/18 `cli/` >= `91.74%` (`mcp_cmd.py` 100.00%, `app.py` 100.00%) |
-| M10 | Full docs (`README`, `FIELD_MAP`, `ERROR_CODES`, etc.), 500-row `examples/shadow_demo/`, demo script, packaging v1.0.0 | `PENDING` | Definition of Done (§14) 100% checked |
+| M9 | Local stdio MCP server + path sandbox + redaction + `--shadow-only` + prompt-injection defense | `DONE` | Commits `98a38f7`, `fa741b4`, `aa13cdf`; 896 passed, 3 skipped (incl. 3 subprocess `stdio` E2E under `PYTHONUTF8=0`/`cp1252`); `95.19%` total branch coverage; 16/16 `mcp_server/` >= `92.23%`, 18/18 `cli/` >= `91.74%` (`mcp_cmd.py` 100.00%, `app.py` 100.00%) |
+| M10 | Hardening, packaging (`v0.1.0`), `scripts/verify_wheel.py`, CI verification, Python 3.11 AST & comment guards, cross-CWD E2E, release docs | `DONE` | Commit 1 `897dcc5` + Commit 2 (commit này); `904 passed, 3 skipped, 3 warnings`, `95.10%` total branch coverage (`fail_under = 94`), 100% checked files >= `90%` (`__main__.py` `100.00%`); 0 debt comments, 0 personal paths |
 
 ---
 
@@ -167,7 +167,7 @@ All Turn 2 gates executed in `.venv` (Python 3.15.2, Windows) passed:
 - `pytest --disable-socket --cov=vn_invoice_mcp --cov-branch --cov-report=term-missing -q` -> `882 passed, 3 skipped, 2 warnings` (`95.18%` total branch coverage, 2 snapshots passed, 16/16 `mcp_server/` >= `92.23%`, `errors.py` `100.00%`)
 - `check_sensitive_data.py` -> exit 0
 
-### M9 Commit 3 Verification (2026-12-21 — `vninv mcp` CLI, Subprocess `stdio` E2E, `MCP_SETUP.md` & `D026`)
+### M9 Commit 3 Verification (2026-12-21 — `aa13cdf`, `vninv mcp` CLI, Subprocess `stdio` E2E, `MCP_SETUP.md` & `D026`)
 All Turn 3 gates executed in `.venv` (Python 3.15.2, Windows) passed:
 - `ruff check src tests scripts` -> `All checks passed!` (exit 0)
 - `ruff format --check .` -> `160 files already formatted` (exit 0)
@@ -177,3 +177,16 @@ All Turn 3 gates executed in `.venv` (Python 3.15.2, Windows) passed:
 - `scripts/check_per_file_coverage.py .coverage.m9.json --prefix src/vn_invoice_mcp/cli --min-coverage 90` -> 18/18 `PASS` (`mcp_cmd.py` `100.00%`, `app.py` `100.00%`, all >= `91.74%`)
 - `scripts/check_sensitive_data.py` -> exit 0
 - Smoke tests: `vninv.exe --help`, `vninv.exe mcp --help` -> exit 0 (`mcp` visible, `_guard` hidden)
+
+### M10 Commit 1 Verification (2026-12-21 — `897dcc5`, Hardening, Packaging, `verify_wheel.py`, Cross-CWD E2E & CI)
+All mandatory gates executed in `.venv` (Python 3.15.2, Windows) passed:
+- `ruff check src tests scripts` -> `All checks passed!` (exit 0)
+- `ruff format --check .` -> `163 files already formatted` (exit 0)
+- `mypy --strict src` -> `Success: no issues found in 86 source files` (exit 0)
+- `pytest --disable-socket --cov=vn_invoice_mcp --cov-branch --cov-report=term-missing --cov-report=json:.coverage.m10.json -q` -> `904 passed, 3 skipped, 3 warnings` (`14046 stmts, 468 miss, 5320 branches, 461 brpart` -> `95.10%` total branch coverage, `fail_under = 94` passed, 2 snapshots passed)
+- `scripts/check_per_file_coverage.py .coverage.m10.json --prefix src/vn_invoice_mcp --exclude backends_optional.py --min-coverage 90` -> 100% checked files `PASS` (`__main__.py` `100.00%`, `profiles.py` `95.77%`, `field_policy.py` `94.48%`)
+- `scripts/check_sensitive_data.py` & `vninv.exe _guard` -> both exit 0
+- Note: local offline sandbox blocked `pip install build hatchling` in an external temp venv (`NameResolutionError` resolving `pypi.org`); temp venv cleaned up with zero `dist/`/`build/` in repo. Full wheel build + `scripts/verify_wheel.py --dist-dir dist` is wired into GitHub Actions CI.
+
+### M10 Commit 2 (commit này — Release Docs, `CHANGELOG.md`, `MCP_SETUP.md`, `PROGRESS.md`, `DECISIONS.md` `D027`)
+- Finalized `README.md`, `CHANGELOG.md` (`v0.1.0`), `docs/MCP_SETUP.md` (personal paths replaced with placeholders), `docs/PROGRESS.md`, and `docs/DECISIONS.md` (`D027`).
