@@ -60,9 +60,22 @@ def test_version_and_help_outputs() -> None:
         assert res_help.exit_code == EXIT_OK
         assert any(ch in res_help.stdout for ch in ("Đ", "đ", "ệ", "ă", "ơ", "ư"))
 
-    # vninv mcp must NOT be registered in M8
-    res_mcp = runner.invoke(app, ["mcp"])
-    assert res_mcp.exit_code == EXIT_USAGE
+    # M9: `vninv mcp` MUST appear in root help, while `_guard` stays hidden.
+    root_help = runner.invoke(app, ["--help"])
+    assert root_help.exit_code == EXIT_OK
+    assert "mcp" in root_help.stdout
+    assert "_guard" not in root_help.stdout
+
+    mcp_help = runner.invoke(app, ["mcp", "--help"])
+    assert mcp_help.exit_code == EXIT_OK
+    for flag in (
+        "--roots",
+        "--shadow-only",
+        "--redact",
+        "--read-only",
+        "--i-understand-data-leaves-machine",
+    ):
+        assert flag in mcp_help.stdout
 
 
 @pytest.mark.unit

@@ -31,9 +31,9 @@ Chạy kiểm tra chất lượng:
 .\.venv\Scripts\pytest.exe
 ```
 
-## Sử dụng CLI `vninv` (M8)
+## Sử dụng CLI `vninv` (M8–M9)
 
-Các lệnh hiện có (không đăng ký `vninv mcp` ở M8; MCP server thuộc M9):
+Các lệnh hiện có:
 
 ```powershell
 # Kiểm tra phiên bản và môi trường offline
@@ -63,9 +63,11 @@ Các lệnh hiện có (không đăng ký `vninv mcp` ở M8; MCP server thuộc
 .\.venv\Scripts\vninv.exe shadow generate recon-pair --profile .\profile.json --rows 60 --seed 42 --out .\shadow_out
 .\.venv\Scripts\vninv.exe shadow verify fidelity .\profile.json .\shadow_out
 .\.venv\Scripts\vninv.exe shadow verify leak .\shadow_out --real .\du_lieu_that --profile .\profile.json
+# Chạy MCP Server cục bộ qua stdio (khuyến nghị truyền --roots tường minh)
+.\.venv\Scripts\vninv.exe mcp --roots .\shadow_out --shadow-only --redact strict --read-only
 ```
 
-Có thể chạy qua `.\.venv\Scripts\python.exe -m vn_invoice_mcp ...` trên Windows (tự ép UTF-8 an toàn cho console `cp1252`).
+Hướng dẫn cấu hình JSON MCP cho Claude Desktop, Cursor và Antigravity trên Windows 11 xem tại [docs/MCP_SETUP.md](docs/MCP_SETUP.md).
 
 Cờ chung: `--lang vi|en` (mặc định `vi`, chỉ đổi thông điệp console và trường `message` của JSON; tiêu đề file báo cáo giữ tiếng Việt), `--json` (stdout chỉ in JSON hợp lệ), `--overwrite` (ghi đè đúng tên file kết quả; nếu bỏ qua khi đã có file thì tự tạo thư mục con timestamp `YYYYMMDD_HHMMSS`), `--verbose-unsafe` (in cảnh báo đỏ ra `stderr` khi hiển thị đường dẫn đầy đủ).
 

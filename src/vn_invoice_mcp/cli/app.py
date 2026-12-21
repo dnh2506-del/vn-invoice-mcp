@@ -12,6 +12,7 @@ from vn_invoice_mcp.cli.audit_cmd import audit_command
 from vn_invoice_mcp.cli.doctor_cmd import doctor_command
 from vn_invoice_mcp.cli.exit_codes import EXIT_FINDINGS, EXIT_INTERRUPTED, EXIT_OK
 from vn_invoice_mcp.cli.init_cmd import guard_command, init_command
+from vn_invoice_mcp.cli.mcp_cmd import PlainMcpCommand, mcp_command
 from vn_invoice_mcp.cli.output import configure_windows_utf8, emit_json
 from vn_invoice_mcp.cli.parse_cmd import parse_command
 from vn_invoice_mcp.cli.profile_cmd import profile_app
@@ -71,6 +72,12 @@ app.command(
 app.add_typer(recon_app, name="recon")
 app.add_typer(profile_app, name="profile")
 app.add_typer(shadow_app, name="shadow")
+app.command(
+    "mcp",
+    cls=PlainMcpCommand,
+    context_settings={"color": False},
+    help="Chạy MCP Server cục bộ qua stdio (offline, sandbox đường dẫn, redact strict mặc định).",
+)(mcp_command)
 app.command(
     "doctor",
     help="Kiểm tra môi trường Python, thư viện, encoding console và quyền ghi thư mục tạm.",
