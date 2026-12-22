@@ -73,12 +73,26 @@ _PROFILE_FILE_MAP: dict[str, str] = {
 _DETERMINISTIC_CREATED_AT = "N/A (deterministic)"
 
 
+_BANK_NAME_HINTS: tuple[str, ...] = (
+    "sao ke",
+    "saoke",
+    "bank",
+    "statement",
+    "vcb",
+    "tcb",
+    "mbbank",
+    "acb",
+    "bidv",
+)
+
+
 @dataclass(frozen=True, slots=True)
 class ClassifiedPaths:
     """Result of classifying dropped or CLI-supplied filesystem paths."""
 
     xml_paths: tuple[str, ...] = ()
     excel_paths: tuple[str, ...] = ()
+    bank_paths: tuple[str, ...] = ()
     review_report_paths: tuple[str, ...] = ()
     ignored_paths: tuple[str, ...] = ()
 
@@ -137,9 +151,10 @@ def load_builtin_profile(name: str) -> SourceProfile | None:
 
 
 def classify_dropped_paths(paths: Sequence[str | Path]) -> ClassifiedPaths:
-    """Classify input paths into XML sources, Excel/CSV tables, review reports, and ignored."""
+    """Classify input paths into XML, Excel/CSV ledger, bank statements, review, and ignored."""
     xml_out: list[str] = []
     excel_out: list[str] = []
+    bank_out: list[str] = []
     review_out: list[str] = []
     ignored_out: list[str] = []
     seen: set[str] = set()
@@ -157,21 +172,25 @@ def classify_dropped_paths(paths: Sequence[str | Path]) -> ClassifiedPaths:
             xml_out.append(cleaned)
             continue
         suffix = candidate.suffix.lower()
+        name_low = candidate.name.lower()
         if suffix in _XML_EXTS:
             xml_out.append(cleaned)
         elif suffix == ".xlsx" and (
-            candidate.name.lower() == "recon_report.xlsx"
-            or (candidate.parent / RECON_STATE_FILENAME).is_file()
+            name_low == "recon_report.xlsx" or (candidate.parent / RECON_STATE_FILENAME).is_file()
         ):
             review_out.append(cleaned)
         elif suffix in _SPREADSHEET_EXTS:
-            excel_out.append(cleaned)
+            if any(hint in name_low for hint in _BANK_NAME_HINTS):
+                bank_out.append(cleaned)
+            else:
+                excel_out.append(cleaned)
         else:
             ignored_out.append(cleaned)
 
     return ClassifiedPaths(
         xml_paths=tuple(xml_out),
         excel_paths=tuple(excel_out),
+        bank_paths=tuple(bank_out),
         review_report_paths=tuple(review_out),
         ignored_paths=tuple(ignored_out),
     )
@@ -254,6 +273,10 @@ class UiController:
         try:
             if request.action == JobAction.AUDIT:
                 return self._run_audit(request)
+            if request.action == JobAction.RECON_3WAY or (
+                request.action == JobAction.RECON and request.bank_path
+            ):
+                return self._run_recon_3way(request)
             if request.action == JobAction.RECON:
                 return self._run_recon(request)
             if request.action == JobAction.APPLY_REVIEW:
@@ -513,6 +536,111 @@ class UiController:
                 "unexplained_residual": _dec_str(diff.unexplained_residual),
             },
             output_paths=_ordered_output_paths(written, extra=extra_paths),
+            message_vi=msg_vi,
+        )
+
+    def _run_recon_3way(self, request: JobRequest) -> JobResult:
+        if not request.xml_paths:
+            raise JobProtocolError(EXIT_USAGE, "Vui lòng chọn nguồn XML để đối soát 3 chiều.")
+        if not request.excel_path:
+            raise JobProtocolError(EXIT_USAGE, "Vui lòng chọn file sổ công nợ Excel/CSV.")
+        if not request.bank_path:
+            raise JobProtocolError(EXIT_USAGE, "Vui lòng chọn file sao kê ngân hàng.")
+
+        excel_path = Path(request.excel_path)
+        bank_path = Path(request.bank_path)
+        if not excel_path.is_file() or not bank_path.is_file():
+            raise JobProtocolError(
+                EXIT_INPUT_ERROR,
+                "Không tìm thấy file sổ công nợ hoặc file sao kê ngân hàng.",
+            )
+
+        from vn_invoice_mcp.bank.loader import load_bank_statement
+        from vn_invoice_mcp.bank.profiles import load_bank_profile
+        from vn_invoice_mcp.bank.report_3way import (
+            THREE_WAY_OUTPUT_FILENAMES,
+            write_three_way_reports,
+        )
+        from vn_invoice_mcp.bank.three_way import (
+            BankFlowMode,
+            ThreeWayConfig,
+            reconcile_three_way,
+        )
+
+        loaded_a = load_invoices(list(request.xml_paths))
+        if request.profile_path:
+            profile = load_profile(Path(request.profile_path))
+        else:
+            builtin = load_builtin_profile(request.profile_name)
+            if builtin is not None:
+                profile = builtin
+            else:
+                inspected = inspect_source(excel_path)
+                if inspected.suggested_profile is None:
+                    raise JobProtocolError(
+                        EXIT_INPUT_ERROR,
+                        "Không tự nhận diện được cột của file Excel/CSV.",
+                    )
+                profile = inspected.suggested_profile
+
+        src_b = load_source(excel_path, profile, source_id="side_b")
+        recon_2way = reconcile_sources(loaded_a.invoices, src_b, config=ReconConfig())
+
+        bank_prof_obj = (
+            None
+            if request.bank_profile.strip().lower() == "auto"
+            else load_bank_profile(request.bank_profile)
+        )
+        bank_stmt = load_bank_statement(bank_path, profile=bank_prof_obj)
+        cfg = ThreeWayConfig(
+            flow_mode=BankFlowMode(request.flow_mode),
+            early_pay_days=request.early_pay_days,
+            payment_lag_days=request.payment_lag_days,
+            fee_tol_vnd=Decimal(request.fee_tol_vnd),
+            max_group_size=request.max_group_size,
+            max_installments=request.max_installments,
+        )
+        tw_result = reconcile_three_way(recon_2way, bank_stmt, config=cfg)
+
+        written: dict[str, Path] = {}
+        if request.out_dir:
+            now_dt = self._clock_fn()
+            expected = [THREE_WAY_OUTPUT_FILENAMES[fmt] for fmt in request.formats]
+            resolved_out = resolve_out_dir(
+                Path(request.out_dir),
+                expected_files=expected,
+                overwrite=request.overwrite,
+                clock_fn=lambda: now_dt,
+            )
+            written = write_three_way_reports(
+                tw_result,
+                resolved_out,
+                formats=request.formats,
+                created_at=_format_created_at(now_dt, deterministic=request.deterministic),
+            )
+
+        s = tw_result.summary
+        msg_vi = (
+            f"Hoàn tất đối soát 3 chiều: Xanh={s.green_count}, Vàng={s.yellow_count}, "
+            f"Đỏ={s.red_count}, Phí NH={s.bank_fee_count}."
+        )
+        return JobResult(
+            ok=True,
+            exit_code=EXIT_OK,
+            action=JobAction.RECON_3WAY.value,
+            summary={
+                "bank_code": tw_result.bank_code or "unknown",
+                "flow_mode": s.flow_mode.value,
+                "green_count": s.green_count,
+                "yellow_count": s.yellow_count,
+                "red_count": s.red_count,
+                "bank_fee_count": s.bank_fee_count,
+                "opposite_flow_count": s.opposite_flow_count,
+                "total_expected_vnd": _dec_str(s.total_expected_vnd),
+                "total_paid_vnd": _dec_str(s.total_paid_vnd),
+                "total_diff_vnd": _dec_str(s.total_diff_vnd),
+            },
+            output_paths=_ordered_output_paths(written),
             message_vi=msg_vi,
         )
 

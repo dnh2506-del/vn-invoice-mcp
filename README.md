@@ -2,16 +2,17 @@
 
 > Bộ công cụ đọc hóa đơn điện tử Việt Nam (XML/ZIP), kiểm toán toán học chuẩn `Decimal`, đối soát mờ 3 tầng (XML ↔ Excel / Excel ↔ Excel), sinh dữ liệu giả bảo toàn quyền riêng tư (Shadow), chạy qua giao diện Desktop offline (`vninv gui`), Excel Add-in, CLI (`vninv`) và MCP Server cục bộ (`stdio`).
 
-**v0.2.0 · 100% chạy cục bộ · Lõi tính toán xác định (0 token AI) · `Decimal`-only · `957 passed, 3 skipped` · `95.20%` branch coverage**
+**v0.2.0 · 100% chạy cục bộ · Lõi tính toán xác định (0 token AI) · `Decimal`-only · `1043 passed, 3 skipped` · `95.21%` branch coverage**
 
 ---
 
-## Tổng quan 4 module
+## Tổng quan 5 module
 
 1. **Parser & Math Auditor (`einvoice/`, `audit/`):** Đọc XML/ZIP an toàn (chống XXE, billion laughs, zip bomb, zip-slip), không phụ thuộc phiên bản (TT 78/2021, TT 32/2025, TT 91/2026, QĐ 1233/QĐ-CT `2.1.0`/`2.1.1`, kiểm tra cấu trúc XMLDSig/XAdES và xác minh mật mã tùy chọn qua `[crypto]`), kiểm tra 20 quy tắc toán học và tuân thủ `A001`–`A020`, đối chiếu số tiền bằng chữ tiếng Việt.
 2. **3-Tier Fuzzy Reconciler (`recon/`):** Ánh xạ cột Excel/CSV bằng YAML profile linh hoạt (4 profile mẫu đóng gói sẵn trong package, nạp độc lập `cwd`), chuẩn hóa tiếng Việt (`đ`/`Đ`, dạng pháp lý), đối soát 2 cấp (dòng và nhóm hóa đơn), phân loại **Xanh / Vàng / Đỏ**, giải thích chênh lệch (`explain_diff`), xuất báo cáo Excel công thức sống + `--review-sheet` / `apply-review`.
-3. **Privacy Shadow Generator (`shadow/`):** Tách 2 pha (`profile` chỉ lưu thống kê với k-anonymity và Laplace DP tùy chọn -> `generate` dữ liệu giả XML/Excel/SQL), kiểm định độ trung thực (`verify fidelity`) và chống rò rỉ dữ liệu thật (`verify leak`).
-4. **CLI, Offline Desktop GUI, Excel Add-in & Local MCP Server (`cli/`, `ui/`, `addin/`, `mcp_server/`):** Giao diện `vninv` cho kế toán/vận hành, giao diện Desktop offline (`vninv gui`, stdlib Tkinter + Win32 kéo-thả native, 0 mở port), shortcut Desktop/SendTo `.lnk` không nháy CMD (`vninv desktop`), Excel Add-in (`addin/VnInvRibbon.bas` ASCII+CRLF + `customUI14.xml` + `vninv excel-addin`), và MCP server cục bộ qua `stdio` (8 tools, 3 resources, 2 prompt templates), sandbox đường dẫn `--roots` fail-closed, mặc định che dữ liệu (`--redact strict`), chế độ `--shadow-only`, `--read-only`, và chống indirect prompt injection.
+3. **Bank Statement Engine & 3-Way Matching (`bank/`, `profiles/bank/`):** Đọc sao kê đa định dạng (`.xlsx`, `.csv`, HTML-`.xls`, từ chối rõ ràng BIFF8/OLE2 `.xls` & `.xlsx` có mật khẩu) với 5 profile ngân hàng đóng gói sẵn (`vcb`, `tcb`, `mb`, `acb`, `bidv`, gắn `PENDING_REAL_SAMPLE`), chống HTML bomb/DoS, phân tích diễn giải chuyển khoản tiếng Việt (`memo_parser.py`), đối soát 3 chiều bất biến hoán vị **XML ↔ Sổ công nợ ↔ Sao kê** (1-1, gộp N-1, nhiều đợt 1-N, phát hiện chi trùng, tách riêng **Phí ngân hàng** & **Ngược chiều / Lãi**), xuất đủ 4 định dạng báo cáo (`xlsx`/`csv`/`json`/`md`).
+4. **Privacy Shadow Generator (`shadow/`):** Tách 2 pha (`profile` chỉ lưu thống kê với k-anonymity và Laplace DP tùy chọn -> `generate` dữ liệu giả XML/Excel/SQL/sao kê ngân hàng/`three-way`), kiểm định độ trung thực (`verify fidelity`) và chống rò rỉ dữ liệu thật (`verify leak`, gồm cả canary STK ngân hàng).
+5. **CLI, Offline Desktop GUI, Excel Add-in & Local MCP Server (`cli/`, `ui/`, `addin/`, `mcp_server/`):** Giao diện `vninv` cho kế toán/vận hành (gồm `vninv recon-3way`), giao diện Desktop offline (`vninv gui`, stdlib Tkinter + Win32 kéo-thả native + hỗ trợ `RECON_3WAY`, 0 mở port), shortcut Desktop/SendTo `.lnk` không nháy CMD (`vninv desktop`), Excel Add-in (`addin/VnInvRibbon.bas` ASCII+CRLF + `customUI14.xml` + `vninv excel-addin`), và MCP server cục bộ qua `stdio` (9 tools: 6 chỉ đọc + 3 có thể ghi gồm `reconcile_three_way`, 3 resources, 2 prompt templates), sandbox đường dẫn `--roots` fail-closed, mặc định che dữ liệu (`--redact strict`), chế độ `--shadow-only` (kiểm đủ 3 đầu vào), `--read-only`, và chống indirect prompt injection.
 
 ---
 
@@ -65,9 +66,14 @@ vninv profile inspect C:\path\to\bang_chuan.xlsx --write-profile C:\path\to\prof
 vninv recon --a C:\path\to\invoices --b C:\path\to\bang_chuan.xlsx --out C:\path\to\out_recon --review-sheet
 vninv recon apply-review C:\path\to\out_recon\recon_report.xlsx --out C:\path\to\out_final
 
+# Đối soát 3 chiều (XML <-> Sổ công nợ <-> Sao kê ngân hàng)
+vninv recon-3way --xml-dir C:\path\to\invoices --ledger C:\path\to\bang_chuan.xlsx --bank C:\path\to\sao_ke_vcb.xlsx --bank-profile auto --flow-mode payable --early-pay-days 3 --payment-lag-days 45 --fee-tol 11000 --out-dir C:\path\to\out_3way --formats xlsx,json,md,csv
+
 # Sinh & kiểm định dữ liệu shadow bảo toàn quyền riêng tư
 vninv shadow profile C:\path\to\real_data --out C:\path\to\profile.json --k 5 --dp-epsilon 1.0
 vninv shadow generate recon-pair --profile C:\path\to\profile.json --rows 60 --seed 42 --out C:\path\to\shadow_out
+vninv shadow generate bank --bank vcb --bank-format xlsx --rows 12 --seed 42 --out C:\path\to\shadow_bank
+vninv shadow generate three-way --bank vcb --bank-format xlsx --rows 12 --seed 42 --out C:\path\to\shadow_3way
 vninv shadow verify fidelity C:\path\to\profile.json C:\path\to\shadow_out
 vninv shadow verify leak C:\path\to\shadow_out --real C:\path\to\real_data --profile C:\path\to\profile.json
 
@@ -99,10 +105,10 @@ Mã thoát: `0` thành công; `1` có finding/rò rỉ vượt ngưỡng; `2` sa
 
 ---
 
-## Roadmap (Hậu M11)
+## Roadmap (Hậu M12A)
 
-Các hạng mục sau **không** thuộc phạm vi `v0.2.0` (M0–M11):
-- **M12:** 3-Way Matching & C&B/HCNS
+Các hạng mục sau **không** thuộc phạm vi `v0.2.0` (M0–M11 + M12A chưa bump `0.3.0`):
+- **M12B:** C&B / HCNS (sau khi hoàn tất sẽ phát hành `v0.3.0`)
 - `sql-shadow-mcp`
 - `ZeroQuota-Judge`
 

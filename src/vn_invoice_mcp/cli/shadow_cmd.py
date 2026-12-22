@@ -43,7 +43,7 @@ from vn_invoice_mcp.shadow.privacy import (
 from vn_invoice_mcp.shadow.profiler import profile_sources
 from vn_invoice_mcp.shadow.verify import verify_fidelity, verify_leak
 
-_SHADOW_KINDS: tuple[str, ...] = ("invoices", "excel", "sql", "recon-pair")
+_SHADOW_KINDS: tuple[str, ...] = ("invoices", "excel", "sql", "recon-pair", "bank", "three-way")
 
 shadow_app = typer.Typer(
     name="shadow",
@@ -239,15 +239,17 @@ def run_shadow_generate(
     json_output: bool,
     verbose_unsafe: bool,
     clock_fn: ClockFn | None = None,
+    bank: str = "vcb",
+    bank_format: str = "xlsx",
 ) -> tuple[Path, bool, bool | None, str]:
     """Core orchestration for `vninv shadow generate` with injectable `clock_fn`."""
     kind_norm = kind.strip().lower()
     if kind_norm not in _SHADOW_KINDS:
         raise CliUsageError(msg("err_invalid_shadow_kind", lang, value=kind))
-    min_rows = 6 if kind_norm == "recon-pair" else 1
+    min_rows = 6 if kind_norm in ("recon-pair", "three-way") else 1
     if rows < min_rows:
         raise CliUsageError(msg("err_invalid_rows", lang, min_rows=min_rows, value=rows))
-    if kind_norm != "recon-pair" and profile_path is None:
+    if kind_norm not in ("recon-pair", "bank", "three-way") and profile_path is None:
         raise CliUsageError(msg("err_shadow_profile_required", lang, kind=kind_norm))
 
     loaded_profile: ShadowProfile | None = None
@@ -320,6 +322,47 @@ def run_shadow_generate(
                 real=real_ref,
             )
             manifest_sha = sql_res.manifest_sha256
+        elif kind_norm == "bank":
+            from vn_invoice_mcp.shadow.gen_bank import (
+                BankOutputFormat,
+                generate_shadow_bank_statement,
+            )
+
+            fmt_cast: BankOutputFormat = (
+                "csv"
+                if bank_format == "csv"
+                else ("html_xls" if bank_format == "html_xls" else "xlsx")
+            )
+            bank_res = generate_shadow_bank_statement(
+                resolved_out,
+                bank=bank,
+                output_format=fmt_cast,
+                seed=seed,
+                reference_date=reference_date,
+                real=real_ref,
+            )
+            manifest_sha = bank_res.manifest_sha256
+        elif kind_norm == "three-way":
+            from vn_invoice_mcp.shadow.gen_bank import (
+                BankOutputFormat,
+                generate_three_way_shadow_bundle,
+            )
+
+            fmt_cast_tw: BankOutputFormat = (
+                "csv"
+                if bank_format == "csv"
+                else ("html_xls" if bank_format == "html_xls" else "xlsx")
+            )
+            tw_res = generate_three_way_shadow_bundle(
+                resolved_out,
+                bank=bank,
+                output_format=fmt_cast_tw,
+                rows=rows,
+                seed=seed,
+                reference_date=reference_date,
+                real=real_ref,
+            )
+            manifest_sha = tw_res.manifest_sha256
         else:
             pair_res = generate_recon_pair(
                 resolved_out,
@@ -427,6 +470,14 @@ def shadow_generate_command(
             help="Ngày tham chiếu cố định YYYY-MM-DD (mặc định DEFAULT_REFERENCE_DATE).",
         ),
     ] = None,
+    bank: Annotated[
+        str,
+        typer.Option("--bank", help="Mã ngân hàng cho kind=bank|three-way (vcb/tcb/mb/acb/bidv)."),
+    ] = "vcb",
+    bank_format: Annotated[
+        str,
+        typer.Option("--bank-format", help="Định dạng sao kê: xlsx, csv, html_xls."),
+    ] = "xlsx",
     against_real: Annotated[
         list[str] | None,
         typer.Option(
@@ -471,6 +522,8 @@ def shadow_generate_command(
         lang=resolved_lang,
         json_output=json_output,
         verbose_unsafe=verbose_unsafe,
+        bank=bank,
+        bank_format=bank_format,
     )
 
 

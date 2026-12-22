@@ -1,4 +1,4 @@
-"""MCP tool definitions and service-layer orchestration (8 tools per SPEC §9.2)."""
+"""MCP tool definitions and service-layer orchestration (9 tools: 6 read-only, 3 writable)."""
 
 from __future__ import annotations
 
@@ -70,7 +70,9 @@ from vn_invoice_mcp.shadow.verify import verify_fidelity, verify_leak
 _YAML_EXTENSIONS: frozenset[str] = frozenset({".yaml", ".yml"})
 _SPREADSHEET_EXTENSIONS: frozenset[str] = frozenset({".xlsx", ".xlsm", ".xls", ".csv"})
 _ALLOWED_SEVERITIES: frozenset[str] = frozenset({"ERROR", "WARN", "INFO"})
-_ALLOWED_SHADOW_KINDS: frozenset[str] = frozenset({"invoices", "excel", "sql", "recon_pair"})
+_ALLOWED_SHADOW_KINDS: frozenset[str] = frozenset(
+    {"invoices", "excel", "sql", "recon_pair", "bank", "three_way"}
+)
 _MAX_SHADOW_ROWS = 50_000
 _READ_ONLY_ANNOTATIONS = ToolAnnotations(
     read_only_hint=True,
@@ -801,6 +803,8 @@ def register_tools(server: MCPServer[Any], state: McpServerState) -> None:
         rows: int,
         seed: int,
         out: str,
+        bank: str = "vcb",
+        bank_format: str = "xlsx",
     ) -> CallToolResult:
         def _sync(
             deadline: Deadline, tracker: TempDirTracker
@@ -884,6 +888,47 @@ def register_tools(server: MCPServer[Any], state: McpServerState) -> None:
                     real=real_ref,
                 )
                 manifest_sha = sql_gen.manifest_sha256
+            elif kind == "bank":
+                from vn_invoice_mcp.shadow.gen_bank import (
+                    BankOutputFormat,
+                    generate_shadow_bank_statement,
+                )
+
+                b_fmt: BankOutputFormat = (
+                    "csv"
+                    if bank_format == "csv"
+                    else ("html_xls" if bank_format == "html_xls" else "xlsx")
+                )
+                bank_gen = generate_shadow_bank_statement(
+                    staging,
+                    bank=bank,
+                    output_format=b_fmt,
+                    seed=seed,
+                    reference_date=DEFAULT_REFERENCE_DATE,
+                    real=real_ref,
+                )
+                manifest_sha = bank_gen.manifest_sha256
+            elif kind == "three_way":
+                from vn_invoice_mcp.shadow.gen_bank import (
+                    BankOutputFormat,
+                    generate_three_way_shadow_bundle,
+                )
+
+                tw_fmt: BankOutputFormat = (
+                    "csv"
+                    if bank_format == "csv"
+                    else ("html_xls" if bank_format == "html_xls" else "xlsx")
+                )
+                tw_gen = generate_three_way_shadow_bundle(
+                    staging,
+                    bank=bank,
+                    output_format=tw_fmt,
+                    rows=max(6, rows),
+                    seed=seed,
+                    reference_date=DEFAULT_REFERENCE_DATE,
+                    real=real_ref,
+                )
+                manifest_sha = tw_gen.manifest_sha256
             else:
                 pair_gen = generate_recon_pair(
                     staging,
@@ -1127,6 +1172,8 @@ def register_tools(server: MCPServer[Any], state: McpServerState) -> None:
                 payload["audit_summary"] = record.summary
             elif record.kind == "recon":
                 payload["summary"] = record.summary
+            elif record.kind == "three_way":
+                payload["three_way_summary"] = record.summary
             elif record.kind == "shadow":
                 payload["shadow_summary"] = record.summary
             elif record.kind == "profile":
@@ -1134,3 +1181,175 @@ def register_tools(server: MCPServer[Any], state: McpServerState) -> None:
             return payload, "RunSummary", allow_unredacted, None, 1, None, None, None
 
         return await _invoke_tool(state, "get_run_summary", _sync)
+
+    @server.tool(
+        name="reconcile_three_way",
+        description=(
+            "Reconcile XML e-invoices, Excel/CSV ledger, and bank statement (3-way). "
+            "Enforces --shadow-only on ALL 3 inputs and --read-only when out_dir is supplied."
+        ),
+        annotations=_WRITABLE_ANNOTATIONS,
+    )
+    async def reconcile_three_way_tool(
+        xml_dir: str,
+        ledger: str,
+        bank: str,
+        profile: str = "auto",
+        bank_profile: str = "auto",
+        flow_mode: str = "payable",
+        early_pay_days: int = 3,
+        payment_lag_days: int = 45,
+        fee_tol_vnd: str = "11000",
+        max_group_size: int = 6,
+        max_installments: int = 4,
+        out_dir: str | None = None,
+        page: int = 1,
+        page_size: int | None = None,
+    ) -> CallToolResult:
+        def _sync(
+            deadline: Deadline, tracker: TempDirTracker
+        ) -> tuple[
+            dict[str, Any],
+            str,
+            bool,
+            str | None,
+            int,
+            int | None,
+            Sequence[str] | None,
+            Callable[[], None] | None,
+        ]:
+            from vn_invoice_mcp.bank.loader import load_bank_statement
+            from vn_invoice_mcp.bank.profiles import load_bank_profile
+            from vn_invoice_mcp.bank.report_3way import write_three_way_reports
+            from vn_invoice_mcp.bank.three_way import (
+                BankFlowMode,
+                ThreeWayConfig,
+                reconcile_three_way,
+            )
+
+            eff_page = _require_page(page)
+            eff_page_size = _require_positive_int_opt(page_size)
+            try:
+                mode_enum = BankFlowMode(flow_mode.strip().lower())
+            except ValueError as exc:
+                raise McpToolError(
+                    McpErrorCode.E_BAD_ARGUMENT, reason_code="invalid_argument"
+                ) from exc
+            try:
+                fee_dec = Decimal(str(fee_tol_vnd).strip())
+            except InvalidOperation as exc:
+                raise McpToolError(
+                    McpErrorCode.E_BAD_ARGUMENT, reason_code="invalid_argument"
+                ) from exc
+            if (
+                not fee_dec.is_finite()
+                or fee_dec < Decimal("0")
+                or early_pay_days < 0
+                or payment_lag_days < 0
+                or not (2 <= max_group_size <= 12)
+                or not (2 <= max_installments <= 12)
+            ):
+                raise McpToolError(McpErrorCode.E_BAD_ARGUMENT, reason_code="invalid_argument")
+
+            out_target: Path | None = None
+            if out_dir is not None:
+                out_target, _ = resolve_write_dir(out_dir, state.config)
+
+            # Enforce --shadow-only / redact=off policy on ALL 3 inputs!
+            verified = verify_sources_policy([xml_dir, ledger, bank], state.config)
+            prof_ledger = (
+                _load_optional_profile(profile, state.config)
+                if profile.strip().lower() != "auto"
+                else None
+            )
+            src_a, findings_a = _load_recon_side(
+                verified.paths[0], verified, None, state.config, deadline
+            )
+            src_b, findings_b = _load_recon_side(
+                verified.paths[1], verified, prof_ledger, state.config, deadline
+            )
+            deadline.check()
+            recon_2way = reconcile_sources(src_a, src_b, config=ReconConfig())
+
+            bank_path = verified.paths[2]
+            bank_prof_obj = (
+                None if bank_profile.strip().lower() == "auto" else load_bank_profile(bank_profile)
+            )
+            expected_bank_sha = verified.file_hashes.get(bank_path)
+            if expected_bank_sha is not None:
+                bank_stmt = run_with_two_pass_hash(
+                    bank_path,
+                    expected_bank_sha,
+                    lambda p: load_bank_statement(p, profile=bank_prof_obj),
+                    max_file_bytes=state.config.max_file_bytes,
+                )
+            else:
+                bank_stmt = load_bank_statement(bank_path, profile=bank_prof_obj)
+            deadline.check()
+
+            cfg = ThreeWayConfig(
+                flow_mode=mode_enum,
+                early_pay_days=early_pay_days,
+                payment_lag_days=payment_lag_days,
+                fee_tol_vnd=fee_dec,
+                max_group_size=max_group_size,
+                max_installments=max_installments,
+            )
+            tw_res = reconcile_three_way(recon_2way, bank_stmt, config=cfg)
+
+            report_path_str: str | None = None
+            if out_target is not None:
+                staging = make_staging_dir(out_target)
+                tracker.register(staging)
+                written = write_three_way_reports(tw_res, staging, formats=("xlsx",))
+                deadline.check()
+                commit_staging_dir(staging, out_target)
+                tracker.mark_committed(staging)
+                xlsx_name = written["xlsx"].name if "xlsx" in written else "three_way_report.xlsx"
+                report_path_str = str(out_target / xlsx_name)
+
+            summary_dict = tw_res.summary.model_dump(mode="python")
+            match_dicts = [m.model_dump(mode="python") for m in tw_res.matches]
+            fee_dicts = [f.model_dump(mode="python") for f in tw_res.bank_fees]
+            opp_dicts = [o.model_dump(mode="python") for o in tw_res.opposite_flows]
+            all_findings = [
+                *[f.model_dump(mode="python") for f in findings_a],
+                *[f.model_dump(mode="python") for f in findings_b],
+                *[f.model_dump(mode="python") for f in tw_res.findings],
+            ]
+            record = state.run_store.put(
+                kind="three_way",
+                summary=summary_dict,
+                items=match_dicts,
+                report_path=report_path_str,
+                extra={
+                    "findings": tuple(all_findings),
+                    "allow_unredacted": verified.allow_unredacted,
+                },
+            )
+            payload: dict[str, Any] = {
+                "run_id": record.run_id,
+                "items_complete": record.items_complete,
+                "bank_code": tw_res.bank_code,
+                "account_number": tw_res.account_number,
+                "total_matches": len(match_dicts),
+                "summary": summary_dict,
+                "matches": match_dicts,
+                "bank_fees": fee_dicts,
+                "opposite_flows": opp_dicts,
+                "report_path": report_path_str,
+                "findings": all_findings,
+                "input_hash": tw_res.input_hash,
+            }
+            return (
+                payload,
+                "ThreeWayRunResult",
+                verified.allow_unredacted,
+                "matches",
+                eff_page,
+                eff_page_size,
+                None,
+                None,
+            )
+
+        return await _invoke_tool(state, "reconcile_three_way", _sync)

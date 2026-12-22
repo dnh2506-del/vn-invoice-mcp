@@ -25,6 +25,8 @@ BUILTIN_PROFILE_CHOICES: tuple[str, ...] = (
     "airline_statement",
     "invoice_request",
 )
+BUILTIN_BANK_PROFILE_CHOICES: tuple[str, ...] = ("auto", "vcb", "tcb", "mb", "acb", "bidv")
+FLOW_MODE_CHOICES: tuple[str, ...] = ("payable", "receivable", "auto")
 _VALID_FAIL_ON: frozenset[str] = frozenset({"error", "warn", "never"})
 _ALLOWED_REQUEST_KEYS: frozenset[str] = frozenset(
     {
@@ -32,6 +34,14 @@ _ALLOWED_REQUEST_KEYS: frozenset[str] = frozenset(
         "action",
         "xml_paths",
         "excel_path",
+        "bank_path",
+        "bank_profile",
+        "flow_mode",
+        "early_pay_days",
+        "payment_lag_days",
+        "fee_tol_vnd",
+        "max_group_size",
+        "max_installments",
         "profile_name",
         "profile_path",
         "report_xlsx",
@@ -54,6 +64,7 @@ class JobAction(StrEnum):
 
     AUDIT = "audit"
     RECON = "recon"
+    RECON_3WAY = "recon_3way"
     APPLY_REVIEW = "apply_review"
     SHADOW = "shadow"
 
@@ -75,6 +86,14 @@ class JobRequest:
     schema_version: str = JOB_SCHEMA_VERSION
     xml_paths: tuple[str, ...] = ()
     excel_path: str | None = None
+    bank_path: str | None = None
+    bank_profile: str = "auto"
+    flow_mode: str = "payable"
+    early_pay_days: int = 3
+    payment_lag_days: int = 45
+    fee_tol_vnd: str = "11000"
+    max_group_size: int = 6
+    max_installments: int = 4
     profile_name: str = "auto"
     profile_path: str | None = None
     report_xlsx: str | None = None
@@ -278,7 +297,8 @@ def read_job_request(job_path: Path) -> JobRequest:
     except ValueError as exc:
         raise JobProtocolError(
             EXIT_USAGE,
-            "Hành động không hợp lệ. Chỉ chấp nhận: audit, recon, apply_review, shadow.",
+            "Hành động không hợp lệ. Chỉ chấp nhận: "
+            "audit, recon, recon_3way, apply_review, shadow.",
         ) from exc
 
     profile_raw = parsed.get("profile_name", "auto")
@@ -290,6 +310,40 @@ def read_job_request(job_path: Path) -> JobRequest:
             EXIT_USAGE,
             f"Profile không hợp lệ: '{profile_raw}'.",
         )
+
+    bank_prof_raw = parsed.get("bank_profile", "auto")
+    if not isinstance(bank_prof_raw, str):
+        raise JobProtocolError(EXIT_USAGE, "Trường 'bank_profile' phải là chuỗi.")
+    bank_profile = bank_prof_raw.strip().lower()
+    if bank_profile not in BUILTIN_BANK_PROFILE_CHOICES:
+        raise JobProtocolError(
+            EXIT_USAGE,
+            f"Profile ngân hàng không hợp lệ: '{bank_prof_raw}'.",
+        )
+
+    flow_raw = parsed.get("flow_mode", "payable")
+    if not isinstance(flow_raw, str):
+        raise JobProtocolError(EXIT_USAGE, "Trường 'flow_mode' phải là chuỗi.")
+    flow_mode = flow_raw.strip().lower()
+    if flow_mode not in FLOW_MODE_CHOICES:
+        raise JobProtocolError(
+            EXIT_USAGE,
+            "Trường 'flow_mode' chỉ chấp nhận: payable, receivable, auto.",
+        )
+
+    early_pay_days = _require_int(parsed, "early_pay_days", 3)
+    payment_lag_days = _require_int(parsed, "payment_lag_days", 45)
+    max_group_size = _require_int(parsed, "max_group_size", 6)
+    max_installments = _require_int(parsed, "max_installments", 4)
+    if early_pay_days < 0 or payment_lag_days < 0:
+        raise JobProtocolError(EXIT_USAGE, "early_pay_days và payment_lag_days phải >= 0.")
+    if not (2 <= max_group_size <= 12) or not (2 <= max_installments <= 12):
+        raise JobProtocolError(EXIT_USAGE, "max_group_size và max_installments phải trong [2, 12].")
+
+    fee_raw = parsed.get("fee_tol_vnd", "11000")
+    if not isinstance(fee_raw, (str, int)) or isinstance(fee_raw, bool):
+        raise JobProtocolError(EXIT_USAGE, "Trường 'fee_tol_vnd' phải là chuỗi hoặc số nguyên.")
+    fee_tol_vnd = str(fee_raw).strip()
 
     fail_on_raw = parsed.get("fail_on", "error")
     if not isinstance(fail_on_raw, str):
@@ -310,6 +364,14 @@ def read_job_request(job_path: Path) -> JobRequest:
         schema_version=schema_version,
         xml_paths=_parse_str_tuple(parsed, "xml_paths"),
         excel_path=_require_optional_str(parsed, "excel_path"),
+        bank_path=_require_optional_str(parsed, "bank_path"),
+        bank_profile=bank_profile,
+        flow_mode=flow_mode,
+        early_pay_days=early_pay_days,
+        payment_lag_days=payment_lag_days,
+        fee_tol_vnd=fee_tol_vnd,
+        max_group_size=max_group_size,
+        max_installments=max_installments,
         profile_name=profile_name,
         profile_path=_require_optional_str(parsed, "profile_path"),
         report_xlsx=_require_optional_str(parsed, "report_xlsx"),
@@ -382,7 +444,9 @@ class SafeFileOpener:
 
 __all__ = [
     "ALLOWED_OPEN_EXTENSIONS",
+    "BUILTIN_BANK_PROFILE_CHOICES",
     "BUILTIN_PROFILE_CHOICES",
+    "FLOW_MODE_CHOICES",
     "JOB_SCHEMA_VERSION",
     "MAX_JOB_REQUEST_BYTES",
     "JobAction",

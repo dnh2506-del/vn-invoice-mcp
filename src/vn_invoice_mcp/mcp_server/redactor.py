@@ -197,6 +197,11 @@ def catalog_reason_for_code(code: str, *, lang: str = "vi") -> str:
     shadow_spec = SHADOW_MESSAGES.get(code)
     if shadow_spec is not None:
         return shadow_spec.vi if lang == "vi" else shadow_spec.en
+    from vn_invoice_mcp.bank.models import BANK_MESSAGES
+
+    bank_spec = BANK_MESSAGES.get(code)
+    if bank_spec is not None:
+        return bank_spec.vi if lang == "vi" else bank_spec.en
     return f"Diagnostic code: {code}"
 
 

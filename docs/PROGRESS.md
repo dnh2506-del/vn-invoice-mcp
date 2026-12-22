@@ -3,9 +3,9 @@
 > Always read `AGENTS.md`, `docs/PROGRESS.md`, and `docs/DECISIONS.md` at the start of every session.
 
 ## Current Status
-- **Active Milestone:** `M11` completed (`DONE`); `v0.2.0` offline desktop UI, IPC protocol, Win32 DnD, Windows `.lnk` shortcuts, Excel Add-in source/OOXML/installer, E2E, and release docs complete.
-- **Last Completed Milestone:** `M11` (`e9c58e5`, `1d54a7d`, `f3a0305`, and commit này; `957 passed, 3 skipped, 3 warnings`, `95.20%` total branch coverage, `fail_under = 94`, 100% checked `src/vn_invoice_mcp` files PASS `>= 90%`).
-- **Next Action:** Review release readiness and (when ready by owner) run CI on GitHub, tag `v0.2.0`, and plan post-M11 roadmap items (`M12`, `sql-shadow-mcp`, `ZeroQuota-Judge`).
+- **Active Milestone:** `M12A` completed (`DONE`); Bank Statement Engine, 5 bank YAML profiles, 3-Way Matching (`XML <-> Ledger <-> Bank`), CLI `recon-3way`, MCP tool #9 `reconcile_three_way`, GUI `RECON_3WAY`, and cross-CWD E2E complete. Version stays `0.2.0` until `M12B` finishes.
+- **Last Completed Milestone:** `M12A` (`4065f44`, `ab1aa42`, `5cd8c1b`, and commit này; `1043 passed, 3 skipped, 3 warnings`, `95.21%` total branch coverage, `fail_under = 94`, 100% checked `src/vn_invoice_mcp` files PASS `>= 90%`).
+- **Next Action:** Begin `M12B` (C&B / HCNS) when approved by owner; bump version to `0.3.0` only after `M12B` completes.
 
 ---
 
@@ -25,6 +25,7 @@
 | M9 | Local stdio MCP server + path sandbox + redaction + `--shadow-only` + prompt-injection defense | `DONE` | Commits `98a38f7`, `fa741b4`, `aa13cdf`; 896 passed, 3 skipped (incl. 3 subprocess `stdio` E2E under `PYTHONUTF8=0`/`cp1252`); `95.19%` total branch coverage; 16/16 `mcp_server/` >= `92.23%`, 18/18 `cli/` >= `91.74%` (`mcp_cmd.py` 100.00%, `app.py` 100.00%) |
 | M10 | Hardening, packaging (`v0.1.0`), `scripts/verify_wheel.py`, CI verification, Python 3.11 AST & comment guards, cross-CWD E2E, release docs | `DONE` | Commit 1 `897dcc5` + Commit 2 `2b029ef` + CI fix `dc4836e`; `904 passed, 3 skipped, 3 warnings`, `95.10%` total branch coverage (`fail_under = 94`), 100% checked files >= `90%` (`__main__.py` `100.00%`); 0 debt comments, 0 personal paths |
 | M11 | Offline Tkinter desktop GUI, JSON IPC `--job-file`, Win32 native DnD, Windows Desktop/SendTo `.lnk`, Excel Add-in VBA/Ribbon/installer, CI `xvfb`, `v0.2.0` | `DONE` | Commits `e9c58e5`, `1d54a7d`, `f3a0305`, commit này; `957 passed, 3 skipped, 3 warnings`, `95.20%` total branch coverage (`fail_under = 94`), 100% checked files >= `90%`; `0` `float` (incl. `ui/`), `0` debt comments, `0` personal paths |
+| M12A | Bank Statement Engine & 3-Way Matching (`bank/`, 5 bank YAML profiles, STK PII guard parity, narration parser, `gen_bank.py`, `three_way.py`, `report_3way.py`, `vninv recon-3way`, MCP tool #9 `reconcile_three_way`, GUI `RECON_3WAY`, E2E; version kept at `0.2.0`) | `DONE` | Commits `4065f44`, `ab1aa42`, `5cd8c1b`, commit này; `1043 passed, 3 skipped, 3 warnings`, `95.21%` total branch coverage (`fail_under = 94`), 100% checked files >= `90%`; `0` `float` (incl. `bank/`), `0` circular imports (`IMPORT_OK`), `0` debt comments, `0` personal paths |
 
 ---
 
@@ -199,3 +200,18 @@ All mandatory gates executed in `.venv` (Python 3.15.2, Windows) passed:
 - Commit 4 (commit này): `tests/e2e/test_m11_gui_e2e.py`, version bump `0.2.0` (incl. golden snapshot `tool_version`), `docs/EXCEL_ADDIN.md`, `README.md`, `README.en.md`, `CHANGELOG.md`, `docs/PROGRESS.md`, and `docs/DECISIONS.md` (`D028`).
 - Full test suite: `957 passed, 3 skipped, 3 warnings`, `95.20%` total branch coverage (`15343` stmts / `495` miss, `5666` branches / `494` brpart).
 - Note: local offline sandbox has `build` installed but `hatchling` is absent offline; zero `dist/`/`build/` left in repo. Full wheel build + `scripts/verify_wheel.py --dist-dir dist` remains wired into GitHub Actions CI.
+
+### M12A Verification (2026-12-22 — Bank Statement Engine & 3-Way Matching, version kept at `0.2.0`)
+- Commit 1 `4065f44`: bank STK PII guard parity (`check_sensitive_data.py` <-> `vninv _guard`), `bank/{models,profiles,loader}.py`, 5 `profiles/bank/{vcb,tcb,mb,acb,bidv}.yaml` (`PENDING_REAL_SAMPLE`), wheel `force-include` + `verify_wheel.py` bank profile checks, `test_no_float_ast.py` expanded to `bank/`.
+- Commit 2 `ab1aa42`: `bank/memo_parser.py` & `shadow/gen_bank.py` (`xlsx`/`csv`/`html_xls`, `shadow.manifest.json`, unit tests).
+- Commit 3 `5cd8c1b`: Turn-1 patches (`shadow/verify.py` bank canary leak scan, `bank/loader.py` HTML bomb DoS caps + tag stripping + content-derived `tx_id`, `generate_three_way_shadow_bundle`), `bank/three_way.py`, `bank/report_3way.py`, unit tests.
+- Commit 4 (commit này): `cli/recon_3way_cmd.py`, `cli/shadow_cmd.py` (`bank`/`three-way`), MCP tool #9 `reconcile_three_way` (`tools.py`, `field_policy.py`, `redactor.py`), GUI `JobAction.RECON_3WAY` (`job_protocol.py`, `controller.py`, `tk_app.py`), `scripts/verify_wheel.py` (`vninv recon-3way --help`), `tests/e2e/test_m12a_three_way_e2e.py`, `tests/unit/test_m12a_wiring_unit.py`, leaf-normalized `_canonical_ob_id` + business-key obligation sorting in `three_way.py`, and docs (`D029`, `PROGRESS.md`, `CHANGELOG.md`, `README.md`, `README.en.md`).
+- Full verification gate (`.venv`, Python 3.15.2, Windows):
+  - `ruff check src tests scripts addin` -> `All checks passed!` (exit 0)
+  - `ruff format --check .` -> `199 files already formatted` (exit 0)
+  - `mypy --strict src` -> `Success: no issues found in 105 source files` (exit 0)
+  - Circular import check -> `IMPORT_OK`
+  - `pytest --disable-socket --cov=vn_invoice_mcp --cov-branch` -> `1043 passed, 3 skipped, 3 warnings`, `2 snapshots passed` (`17546` stmts / `568` miss, `6438` branches / `556` brpart -> **`95.21%`** total branch coverage)
+  - `scripts/check_per_file_coverage.py --prefix src/vn_invoice_mcp --exclude backends_optional.py --min-coverage 90` -> 100% files `PASS` (`bank/models.py` `100.00%`, `bank/profiles.py` `95.77%`, `bank/loader.py` `94.35%`, `bank/memo_parser.py` `95.86%`, `bank/three_way.py` `92.92%`, `bank/report_3way.py` `96.63%`, `shadow/gen_bank.py` `99.38%`, `shadow/verify.py` `94.04%`, `cli/recon_3way_cmd.py` `98.44%`, `cli/shadow_cmd.py` `91.48%`, `mcp_server/tools.py` `95.02%`, `mcp_server/field_policy.py` `94.48%`, `mcp_server/redactor.py` `96.58%`, `ui/job_protocol.py` `100.00%`, `ui/controller.py` `90.58%`, `ui/tk_app.py` `96.23%`)
+  - `scripts/check_sensitive_data.py` & `vninv _guard` -> exit 0; `vninv --version` -> `vn-invoice-mcp 0.2.0`.
+  - Note: `hatchling` is absent offline (`build: True`, `hatchling: False`); zero `dist/`/`build/` left in repo. Offline archive checks in `tests/unit/test_m10_hardening.py` (verifying `profiles/bank/*.yaml` in `inspect_wheel`/`inspect_sdist`) passed; full wheel build + `scripts/verify_wheel.py --dist-dir dist` stays wired in GitHub Actions CI.

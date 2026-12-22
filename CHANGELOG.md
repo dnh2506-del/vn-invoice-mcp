@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Completes Milestone M12A (Bank Statement Engine & 3-Way Matching; package version stays `0.2.0` until M12B finishes).
+
+### Added
+- **Bank Statement Engine (`src/vn_invoice_mcp/bank/`, `profiles/bank/`):** One-way `bank/ -> recon/` package (AST zero-`float` enforced), 5 bank YAML profiles (`vcb`, `tcb`, `mb`, `acb`, `bidv`, marked `PENDING_REAL_SAMPLE`) packaged via wheel `force-include` and verified in `scripts/verify_wheel.py`, context-gated bank STK PII guard parity (`check_sensitive_data.py` <-> `vninv _guard`), magic-byte loader (`.xlsx`, `B001_LEGACY_XLS_UNSUPPORTED` for OLE2 `.xls`/password `.xlsx`, deterministic CSV delimiter/BOM/NFC/`cp1258`, `lxml.etree.HTMLParser` with DoS caps and active-tag stripping), 3-rule `Decimal` `parse_bank_amount`, content-derived `tx_id`, and Vietnamese narration parser (`memo_parser.py`).
+- **Shadow Bank Generator & Leak Verification (`shadow/gen_bank.py`, `shadow/verify.py`):** Deterministic synthetic bank statements (`xlsx`/`csv`/`html_xls`) with `shadow.manifest.json`, `generate_three_way_shadow_bundle`, and bank canary leak checks (`LK010_REAL_BANK_ACCOUNT_OR_REF`).
+- **Permutation-Invariant 3-Way Matching & 4-Format Reports (`bank/three_way.py`, `bank/report_3way.py`):** Unified parameters (`flow_mode=payable|receivable|auto`, `early_pay_days=3`, `payment_lag_days=45`, `fee_tol_vnd=11000`, `max_group_size=6`, `max_installments=4`), leaf-normalized obligation IDs, duplicate-payment threshold guard, amount-only/tie `YELLOW` downgrades, separate bank-fee and opposite-flow/interest/refund sheets, and 4-format reports (`xlsx` 7 sheets with live single-quoted formulas, `csv` `utf-8-sig`, `json` shortened paths, `md`).
+- **CLI, MCP Tool #9 & GUI Wiring:** Added `vninv recon-3way`, `vninv shadow generate bank|three-way`, MCP tool #9 `reconcile_three_way` (enforcing `--shadow-only` on all 3 inputs, `--read-only`, and `strict`/`partial` PII redaction), GUI `JobAction.RECON_3WAY` (with backward-compatible `recon` auto-upgrade when `bank_path` is provided), cross-CWD E2E (`tests/e2e/test_m12a_three_way_e2e.py`), and `D029`.
+
 ## [0.2.0] - 2026-12-22
 
 Completes Milestone M11: offline Tkinter desktop UI, headless IPC job protocol, Windows Desktop/SendTo `.lnk` shortcuts, Excel Add-in VBA/Ribbon source & installer, CI `xvfb` support, and cross-CWD E2E coverage (zero network ports, zero new dependencies, zero `float`).

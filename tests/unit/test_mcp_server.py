@@ -175,7 +175,7 @@ async def test_tools_list_exact_names_and_camel_case_annotations(tmp_path: Path)
         "list_findings",
         "get_run_summary",
     }
-    expected_rw = {"reconcile_excel_xml", "generate_shadow_data"}
+    expected_rw = {"reconcile_excel_xml", "reconcile_three_way", "generate_shadow_data"}
     assert set(by_name.keys()) == expected_ro | expected_rw
 
     for name in expected_ro:

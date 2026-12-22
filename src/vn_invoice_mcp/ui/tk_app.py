@@ -18,7 +18,9 @@ from vn_invoice_mcp.ui.controller import (
     classify_dropped_paths,
 )
 from vn_invoice_mcp.ui.job_protocol import (
+    BUILTIN_BANK_PROFILE_CHOICES,
     BUILTIN_PROFILE_CHOICES,
+    FLOW_MODE_CHOICES,
     JobAction,
     JobProtocolError,
     JobRequest,
@@ -110,8 +112,11 @@ class VnInvoiceTkApp:
 
         self.xml_var = tk.StringVar(master=root, value="")
         self.excel_var = tk.StringVar(master=root, value="")
+        self.bank_var = tk.StringVar(master=root, value="")
         self.out_var = tk.StringVar(master=root, value="")
         self.profile_var = tk.StringVar(master=root, value="auto")
+        self.bank_profile_var = tk.StringVar(master=root, value="auto")
+        self.flow_mode_var = tk.StringVar(master=root, value="payable")
         self.review_sheet_var = tk.BooleanVar(master=root, value=True)
         self.green_var = tk.StringVar(master=root, value="0")
         self.yellow_var = tk.StringVar(master=root, value="0")
@@ -154,29 +159,51 @@ class VnInvoiceTkApp:
         )
         ttk.Button(form, text="Browse...", command=self.browse_excel).grid(row=1, column=2, pady=4)
 
-        ttk.Label(form, text="Thư mục xuất báo cáo:").grid(row=2, column=0, sticky="w", pady=4)
-        ttk.Entry(form, textvariable=self.out_var).grid(
+        ttk.Label(form, text="File Sao kê Ngân hàng:").grid(row=2, column=0, sticky="w", pady=4)
+        ttk.Entry(form, textvariable=self.bank_var).grid(
             row=2, column=1, sticky="ew", padx=6, pady=4
         )
+        ttk.Button(form, text="Browse...", command=self.browse_bank).grid(row=2, column=2, pady=4)
+
+        ttk.Label(form, text="Thư mục xuất báo cáo:").grid(row=3, column=0, sticky="w", pady=4)
+        ttk.Entry(form, textvariable=self.out_var).grid(
+            row=3, column=1, sticky="ew", padx=6, pady=4
+        )
         ttk.Button(form, text="Browse...", command=self.browse_out_dir).grid(
-            row=2, column=2, pady=4
+            row=3, column=2, pady=4
         )
 
         opts = ttk.Frame(form)
-        opts.grid(row=3, column=0, columnspan=3, sticky="ew", pady=4)
+        opts.grid(row=4, column=0, columnspan=3, sticky="ew", pady=4)
         ttk.Label(opts, text="Profile cột Excel:").pack(side="left")
         ttk.Combobox(
             opts,
             textvariable=self.profile_var,
             values=BUILTIN_PROFILE_CHOICES,
             state="readonly",
-            width=22,
-        ).pack(side="left", padx=8)
+            width=18,
+        ).pack(side="left", padx=6)
+        ttk.Label(opts, text="Profile Ngân hàng:").pack(side="left", padx=(8, 0))
+        ttk.Combobox(
+            opts,
+            textvariable=self.bank_profile_var,
+            values=BUILTIN_BANK_PROFILE_CHOICES,
+            state="readonly",
+            width=8,
+        ).pack(side="left", padx=6)
+        ttk.Label(opts, text="Luồng tiền:").pack(side="left", padx=(8, 0))
+        ttk.Combobox(
+            opts,
+            textvariable=self.flow_mode_var,
+            values=FLOW_MODE_CHOICES,
+            state="readonly",
+            width=10,
+        ).pack(side="left", padx=6)
         ttk.Checkbutton(
             opts,
             text="Tạo sheet duyệt Vàng",
             variable=self.review_sheet_var,
-        ).pack(side="left", padx=12)
+        ).pack(side="left", padx=8)
 
         actions = ttk.Frame(main, padding=(0, 10))
         actions.pack(fill="x")
@@ -184,6 +211,9 @@ class VnInvoiceTkApp:
             side="left", padx=4
         )
         ttk.Button(actions, text="Đối soát & Mở Excel (Recon)", command=self.run_recon).pack(
+            side="left", padx=4
+        )
+        ttk.Button(actions, text="Đối soát 3 chiều (3-Way)", command=self.run_recon_3way).pack(
             side="left", padx=4
         )
         ttk.Button(
@@ -264,6 +294,9 @@ class VnInvoiceTkApp:
             self._append_log(
                 f"Đã nhận file báo cáo duyệt: {Path(classified.review_report_paths[0]).name}"
             )
+        if classified.bank_paths:
+            self.bank_var.set(classified.bank_paths[0])
+            self._append_log(f"Đã nhận file sao kê NH: {Path(classified.bank_paths[0]).name}")
         if classified.ignored_paths:
             self._append_log(f"Bỏ qua {len(classified.ignored_paths)} đường dẫn không hợp lệ.")
 
@@ -281,6 +314,15 @@ class VnInvoiceTkApp:
         )
         if chosen:
             self.excel_var.set(chosen)
+
+    def browse_bank(self) -> None:
+        """Select bank statement file via injectable dialog provider."""
+        chosen = self._dialogs.ask_open_file(
+            "Chọn file sao kê ngân hàng (.xlsx/.csv/HTML-.xls)",
+            [("Sao kê ngân hàng", "*.xlsx *.csv *.xls"), ("Tất cả file", "*.*")],
+        )
+        if chosen:
+            self.bank_var.set(chosen)
 
     def browse_out_dir(self) -> None:
         """Select output report directory via injectable dialog provider."""
@@ -332,6 +374,31 @@ class VnInvoiceTkApp:
                 profile_name=self.profile_var.get().strip() or "auto",
                 out_dir=out_text,
                 review_sheet=bool(self.review_sheet_var.get()),
+            )
+        )
+
+    def run_recon_3way(self) -> None:
+        """Submit a 3-way reconciliation job for XML + ledger + bank statement."""
+        xml_text = self.xml_var.get().strip()
+        excel_text = self.excel_var.get().strip()
+        bank_text = self.bank_var.get().strip()
+        if not xml_text or not excel_text or not bank_text:
+            self._dialogs.show_error(
+                "Thiếu dữ liệu",
+                "Vui lòng chọn đủ XML, sổ công nợ và sao kê ngân hàng.",
+            )
+            return
+        out_text = self.out_var.get().strip() or None
+        self._submit_request(
+            JobRequest(
+                action=JobAction.RECON_3WAY,
+                xml_paths=(xml_text,),
+                excel_path=excel_text,
+                bank_path=bank_text,
+                profile_name=self.profile_var.get().strip() or "auto",
+                bank_profile=self.bank_profile_var.get().strip() or "auto",
+                flow_mode=self.flow_mode_var.get().strip() or "payable",
+                out_dir=out_text,
             )
         )
 

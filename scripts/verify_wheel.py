@@ -337,6 +337,13 @@ def verify_installed_wheel(
             label="vninv excel-addin --help",
         )
         _run_checked(
+            [str(vninv_exe), "recon-3way", "--help"],
+            cwd=outside_cwd,
+            env=clean_env,
+            timeout=timeout,
+            label="vninv recon-3way --help",
+        )
+        _run_checked(
             [
                 str(venv_python),
                 "-c",

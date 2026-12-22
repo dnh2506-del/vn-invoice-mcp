@@ -207,6 +207,12 @@ class _TxCtx:
     memo_norm: str
 
 
+def _ref_leaf(ref: str | None) -> str:
+    if not ref:
+        return ""
+    return ref.replace("\\", "/").rsplit("/", 1)[-1]
+
+
 def _canonical_ob_id(
     has_xml: bool,
     has_ledger: bool,
@@ -221,8 +227,8 @@ def _canonical_ob_id(
         [
             has_xml,
             has_ledger,
-            xml_ref or "",
-            ledger_ref or "",
+            _ref_leaf(xml_ref),
+            _ref_leaf(ledger_ref),
             inv_no or "",
             tax_root or "",
             ob_date.isoformat() if ob_date else "",
@@ -610,9 +616,13 @@ def reconcile_three_way(
     rem_txs: dict[str, _TxCtx] = {t.tx.tx_id: t for t in active_txs}
     matches: list[ThreeWayMatch] = []
 
+    def _ob_order_key(ob_id: str) -> tuple[date, str, Decimal, str]:
+        ob = rem_obs[ob_id]
+        return (ob.ob_date or date.min, ob.invoice_no_norm or "", ob.expected_amount, ob.ob_id)
+
     # Phase 1: Duplicate payment detection (CHỐT THÊM #2):
     # >= 2 txs with clue where EACH tx ~= full invoice amount AND sum > expected + fee_tol.
-    for ob_id in sorted(list(rem_obs)):
+    for ob_id in sorted(list(rem_obs), key=_ob_order_key):
         ob = rem_obs[ob_id]
         if ob.expected_amount <= _ZERO:
             continue
@@ -760,7 +770,7 @@ def reconcile_three_way(
             rem_obs.pop(mo.ob_id, None)
 
     # Phase 4: 1-N installment / partial payment / overpayment.
-    for ob_id in sorted(list(rem_obs)):
+    for ob_id in sorted(list(rem_obs), key=_ob_order_key):
         if ob_id not in rem_obs:
             continue
         ob = rem_obs[ob_id]
@@ -909,7 +919,7 @@ def reconcile_three_way(
             )
 
     # Phase 6: Unmatched remainders.
-    for ob_id in sorted(rem_obs):
+    for ob_id in sorted(rem_obs, key=_ob_order_key):
         ob = rem_obs[ob_id]
         if ob.has_xml and ob.has_ledger:
             matches.append(

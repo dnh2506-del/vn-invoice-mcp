@@ -19,6 +19,7 @@ from vn_invoice_mcp.cli.mcp_cmd import PlainMcpCommand, mcp_command
 from vn_invoice_mcp.cli.output import configure_windows_utf8, emit_json
 from vn_invoice_mcp.cli.parse_cmd import parse_command
 from vn_invoice_mcp.cli.profile_cmd import profile_app
+from vn_invoice_mcp.cli.recon_3way_cmd import recon_3way_command
 from vn_invoice_mcp.cli.recon_cmd import recon_app
 from vn_invoice_mcp.cli.shadow_cmd import shadow_app
 
@@ -73,6 +74,10 @@ app.command(
     help="Kiểm toán toán học và tuân thủ A001-A020 cho lô hóa đơn điện tử.",
 )(audit_command)
 app.add_typer(recon_app, name="recon")
+app.command(
+    "recon-3way",
+    help="Đối soát 3 chiều: Hóa đơn XML <-> Sổ công nợ <-> Sao kê ngân hàng.",
+)(recon_3way_command)
 app.add_typer(profile_app, name="profile")
 app.add_typer(shadow_app, name="shadow")
 app.command(

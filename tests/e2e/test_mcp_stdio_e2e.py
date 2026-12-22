@@ -23,6 +23,7 @@ EXPECTED_TOOLS: frozenset[str] = frozenset(
         "parse_einvoice_dir",
         "audit_invoice_math",
         "reconcile_excel_xml",
+        "reconcile_three_way",
         "generate_shadow_data",
         "explain_difference",
         "profile_excel",
@@ -30,7 +31,9 @@ EXPECTED_TOOLS: frozenset[str] = frozenset(
         "get_run_summary",
     }
 )
-WRITABLE_TOOLS: frozenset[str] = frozenset({"reconcile_excel_xml", "generate_shadow_data"})
+WRITABLE_TOOLS: frozenset[str] = frozenset(
+    {"reconcile_excel_xml", "reconcile_three_way", "generate_shadow_data"}
+)
 EXPECTED_PROMPTS: frozenset[str] = frozenset(
     {
         "audit công nợ tháng",
