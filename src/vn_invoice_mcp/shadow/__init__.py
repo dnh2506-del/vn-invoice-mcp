@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+from vn_invoice_mcp.shadow.gen_bank import (
+    BankOutputFormat,
+    BankShadowResult,
+    ShadowInvoiceRef,
+    generate_shadow_bank_statement,
+)
 from vn_invoice_mcp.shadow.gen_excel import (
     SYNTHETIC_XLSX_KEYWORDS,
     ReconPairResult,
@@ -117,6 +123,8 @@ __all__ = [
     "SYNTHETIC_XML_HEADER",
     "VOCAB",
     "AmountStats",
+    "BankOutputFormat",
+    "BankShadowResult",
     "CharClassProfile",
     "ColumnProfile",
     "FidelityCheck",
@@ -133,6 +141,7 @@ __all__ = [
     "RegenCandidate",
     "RelativeDateStats",
     "Rng",
+    "ShadowInvoiceRef",
     "ShadowManifest",
     "ShadowProfile",
     "SqlShadowResult",
@@ -156,6 +165,7 @@ __all__ = [
     "generate_non_colliding_name",
     "generate_person_name",
     "generate_recon_pair",
+    "generate_shadow_bank_statement",
     "generate_sql_shadow",
     "generate_synthetic_bank_account",
     "generate_synthetic_cccd",

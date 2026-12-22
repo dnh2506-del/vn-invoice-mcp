@@ -7,6 +7,7 @@ from vn_invoice_mcp.bank.loader import (
     load_bank_statement,
     parse_bank_amount,
 )
+from vn_invoice_mcp.bank.memo_parser import ParsedBankMemo, parse_bank_memo
 from vn_invoice_mcp.bank.models import (
     BANK_MESSAGES,
     BankColumnAliases,
@@ -37,6 +38,7 @@ __all__ = [
     "BankProfile",
     "BankStatement",
     "BankTransaction",
+    "ParsedBankMemo",
     "build_bank_finding",
     "iter_builtin_bank_profile_yaml_texts",
     "load_all_builtin_bank_profiles",
@@ -44,4 +46,5 @@ __all__ = [
     "load_bank_profile_from_yaml",
     "load_bank_statement",
     "parse_bank_amount",
+    "parse_bank_memo",
 ]
