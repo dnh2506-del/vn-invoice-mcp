@@ -101,6 +101,10 @@ exclude = [
 "profiles/bank/mb.yaml" = "vn_invoice_mcp/profiles/bank/mb.yaml"
 "profiles/bank/acb.yaml" = "vn_invoice_mcp/profiles/bank/acb.yaml"
 "profiles/bank/bidv.yaml" = "vn_invoice_mcp/profiles/bank/bidv.yaml"
+"profiles/cnb/payroll_sheet.yaml" = "vn_invoice_mcp/profiles/cnb/payroll_sheet.yaml"
+"profiles/cnb/c12_ts_summary.yaml" = "vn_invoice_mcp/profiles/cnb/c12_ts_summary.yaml"
+"profiles/cnb/d02_lt_roster.yaml" = "vn_invoice_mcp/profiles/cnb/d02_lt_roster.yaml"
+"profiles/cnb/batch_payroll.yaml" = "vn_invoice_mcp/profiles/cnb/batch_payroll.yaml"
 "addin/VnInvRibbon.bas" = "vn_invoice_mcp/addin/VnInvRibbon.bas"
 "addin/customUI14.xml" = "vn_invoice_mcp/addin/customUI14.xml"
 

@@ -19,18 +19,20 @@ MONEY_SENSITIVE_DIRS = (
     SRC_ROOT / "mcp_server",
     SRC_ROOT / "ui",
     SRC_ROOT / "bank",
+    SRC_ROOT / "cnb",
+    SRC_ROOT / "exporters",
 )
 
 
 @pytest.mark.security
 def test_no_float_in_money_sensitive_modules_ast() -> None:
-    """Ensure all money-sensitive packages (incl. bank/ and ui/) avoid binary float."""
+    """Ensure all money-sensitive packages (incl. bank/, cnb/, exporters/, ui/) avoid float."""
     py_files = [
         path for directory in MONEY_SENSITIVE_DIRS for path in sorted(directory.rglob("*.py"))
     ]
     assert py_files, (
         "Expected Python modules in core/, models/, einvoice/, audit/, recon/, shadow/, "
-        "cli/, mcp_server/, ui/, and bank/"
+        "cli/, mcp_server/, ui/, bank/, cnb/, and exporters/"
     )
 
     violations: list[str] = []

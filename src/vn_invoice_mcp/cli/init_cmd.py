@@ -10,7 +10,7 @@ from typing import Annotated
 import typer
 
 from vn_invoice_mcp.cli.exit_codes import EXIT_FINDINGS, EXIT_OK
-from vn_invoice_mcp.cli.guards import guarded, has_real_bank_account_pii
+from vn_invoice_mcp.cli.guards import guarded, has_real_bank_account_pii, has_real_bhxh_id_pii
 from vn_invoice_mcp.cli.messages import msg, validate_lang
 from vn_invoice_mcp.cli.output import emit_error, emit_json, emit_kv_table
 from vn_invoice_mcp.core.ids import validate_tax_id
@@ -237,6 +237,11 @@ def check_staged_paths(paths: Sequence[str]) -> list[str]:
             if has_real_bank_account_pii(content):
                 violations.append(
                     f"{norm}: potential real bank account number detected "
+                    "(use synthetic '99...' or '0000...' prefix)"
+                )
+            if has_real_bhxh_id_pii(content):
+                violations.append(
+                    f"{norm}: potential real BHXH social insurance ID detected "
                     "(use synthetic '99...' or '0000...' prefix)"
                 )
     return violations

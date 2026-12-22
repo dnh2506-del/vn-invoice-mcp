@@ -1,0 +1,85 @@
+role: d02_lt_roster
+profile_name: d02_lt_roster
+verification_status: PENDING_REAL_SAMPLE
+layout_mode: flat_table
+header_scan_rows: 40
+min_header_matches: 3
+date_formats:
+  - "%d/%m/%Y"
+  - "%d-%m-%Y"
+  - "%Y-%m-%d"
+  - "%d/%m/%y"
+day_first: true
+column_aliases:
+  emp_code:
+    - "mã nv"
+    - "ma nv"
+    - "mã nhân viên"
+    - "ma nhan vien"
+    - "emp_code"
+  full_name:
+    - "họ và tên"
+    - "ho va ten"
+    - "họ tên"
+    - "ho ten"
+    - "tên lao động"
+    - "ten lao dong"
+    - "full_name"
+  bhxh_id:
+    - "mã số bhxh"
+    - "ma so bhxh"
+    - "mã bhxh"
+    - "ma bhxh"
+    - "số sổ bhxh"
+    - "so so bhxh"
+    - "số bhxh"
+    - "so bhxh"
+    - "bhxh_id"
+  cccd:
+    - "cccd"
+    - "cmnd"
+    - "số cccd"
+    - "so cccd"
+    - "personal id"
+  insurance_salary_vnd:
+    - "mức lương đóng"
+    - "muc luong dong"
+    - "lương đóng bhxh"
+    - "luong dong bhxh"
+    - "mức tiền lương"
+    - "insurance_salary_vnd"
+  status_code:
+    - "mã trạng thái"
+    - "ma trang thai"
+    - "phương án"
+    - "phuong an"
+    - "trạng thái"
+    - "trang thai"
+    - "status_code"
+  insurance_group:
+    - "nhóm đối tượng"
+    - "nhom doi tuong"
+    - "đối tượng"
+    - "doi tuong"
+    - "insurance_group"
+  effective_from:
+    - "từ tháng"
+    - "tu thang"
+    - "từ ngày"
+    - "tu ngay"
+    - "effective_from"
+  effective_to:
+    - "đến tháng"
+    - "den thang"
+    - "đến ngày"
+    - "den ngay"
+    - "effective_to"
+  note:
+    - "ghi chú"
+    - "ghi chu"
+    - "note"
+footer_markers:
+  - "tong cong"
+  - "nguoi lap bieu"
+  - "giam doc"
+  - "total"

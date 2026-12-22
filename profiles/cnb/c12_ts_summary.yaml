@@ -1,0 +1,179 @@
+role: c12_ts_summary
+profile_name: c12_ts_summary
+verification_status: PENDING_REAL_SAMPLE
+layout_mode: hybrid
+header_scan_rows: 40
+min_header_matches: 2
+date_formats:
+  - "%d/%m/%Y"
+  - "%d-%m-%Y"
+  - "%Y-%m-%d"
+  - "%d/%m/%y"
+day_first: true
+column_aliases:
+  period:
+    - "kỳ báo cáo"
+    - "ky bao cao"
+    - "tháng"
+    - "thang"
+    - "period"
+  unit_code:
+    - "mã đơn vị"
+    - "ma don vi"
+    - "unit_code"
+  participant_count:
+    - "số lao động"
+    - "so lao dong"
+    - "số người tham gia"
+    - "participant_count"
+  bhxh_salary_fund_vnd:
+    - "quỹ lương bhxh"
+    - "quy luong bhxh"
+    - "bhxh_salary_fund_vnd"
+  bhtn_salary_fund_vnd:
+    - "quỹ lương bhtn"
+    - "quy luong bhtn"
+    - "bhtn_salary_fund_vnd"
+  prior_balance_vnd:
+    - "kỳ trước chuyển sang"
+    - "ky truoc chuyen sang"
+    - "số dư kỳ trước"
+    - "prior_balance_vnd"
+  period_due_total_vnd:
+    - "phát sinh phải đóng"
+    - "phat sinh phai dong"
+    - "số phải đóng kỳ này"
+    - "period_due_total_vnd"
+  period_due_bhxh_vnd:
+    - "phải đóng bhxh"
+    - "phai dong bhxh"
+    - "period_due_bhxh_vnd"
+  period_due_bhyt_vnd:
+    - "phải đóng bhyt"
+    - "phai dong bhyt"
+    - "period_due_bhyt_vnd"
+  period_due_bhtn_vnd:
+    - "phải đóng bhtn"
+    - "phai dong bhtn"
+    - "period_due_bhtn_vnd"
+  period_due_employer_vnd:
+    - "phải đóng dn"
+    - "phai dong dn"
+    - "period_due_employer_vnd"
+  period_due_employee_vnd:
+    - "phải đóng nlđ"
+    - "phai dong nld"
+    - "period_due_employee_vnd"
+  late_interest_vnd:
+    - "lãi chậm đóng"
+    - "lai cham dong"
+    - "tiền lãi"
+    - "late_interest_vnd"
+  paid_in_period_vnd:
+    - "số đã nộp trong kỳ"
+    - "so da nop trong ky"
+    - "đã nộp kỳ này"
+    - "paid_in_period_vnd"
+  closing_balance_vnd:
+    - "chuyển kỳ sau"
+    - "chuyen ky sau"
+    - "số còn phải đóng"
+    - "closing_balance_vnd"
+metric_row_aliases:
+  period:
+    - "kỳ báo cáo"
+    - "ky bao cao"
+    - "kỳ tính đóng"
+    - "period"
+  unit_code:
+    - "mã đơn vị"
+    - "ma don vi"
+    - "unit_code"
+  prior_balance_vnd:
+    - "a. kỳ trước chuyển sang"
+    - "a kỳ trước chuyển sang"
+    - "kỳ trước chuyển sang"
+    - "ky truoc chuyen sang"
+    - "số tiền mang sang"
+    - "prior_balance_vnd"
+  participant_count:
+    - "b.1 số lao động"
+    - "số lao động tham gia"
+    - "so lao dong tham gia"
+    - "số lao động"
+    - "so lao dong"
+    - "participant_count"
+  bhxh_salary_fund_vnd:
+    - "b.2 quỹ lương bhxh"
+    - "quỹ lương đóng bhxh"
+    - "quy luong dong bhxh"
+    - "quỹ lương bhxh"
+    - "quy luong bhxh"
+    - "bhxh_salary_fund_vnd"
+  bhtn_salary_fund_vnd:
+    - "b.3 quỹ lương bhtn"
+    - "quỹ lương đóng bhtn"
+    - "quy luong dong bhtn"
+    - "quỹ lương bhtn"
+    - "quy luong bhtn"
+    - "bhtn_salary_fund_vnd"
+  period_due_bhxh_vnd:
+    - "phải đóng bhxh"
+    - "phai dong bhxh"
+    - "số phải đóng bhxh"
+    - "period_due_bhxh_vnd"
+  period_due_bhyt_vnd:
+    - "phải đóng bhyt"
+    - "phai dong bhyt"
+    - "số phải đóng bhyt"
+    - "period_due_bhyt_vnd"
+  period_due_bhtn_vnd:
+    - "phải đóng bhtn"
+    - "phai dong bhtn"
+    - "số phải đóng bhtn"
+    - "period_due_bhtn_vnd"
+  period_due_employer_vnd:
+    - "phải đóng phần dn"
+    - "phải đóng dn"
+    - "phai dong dn"
+    - "period_due_employer_vnd"
+  period_due_employee_vnd:
+    - "phải đóng phần nlđ"
+    - "phải đóng nlđ"
+    - "phai dong nld"
+    - "period_due_employee_vnd"
+  period_due_total_vnd:
+    - "b. phát sinh trong kỳ"
+    - "b phát sinh trong kỳ"
+    - "phát sinh phải đóng trong kỳ"
+    - "phat sinh phai dong trong ky"
+    - "tổng số phải đóng kỳ này"
+    - "tong so phai dong ky nay"
+    - "period_due_total_vnd"
+  late_interest_vnd:
+    - "b.4 lãi chậm đóng"
+    - "lãi chậm đóng"
+    - "lai cham dong"
+    - "tính lãi"
+    - "tinh lai"
+    - "late_interest_vnd"
+  paid_in_period_vnd:
+    - "c. số tiền đã nộp trong kỳ"
+    - "c số tiền đã nộp"
+    - "số tiền đã nộp trong kỳ"
+    - "so tien da nop trong ky"
+    - "đã nộp trong kỳ"
+    - "da nop trong ky"
+    - "paid_in_period_vnd"
+  closing_balance_vnd:
+    - "d. chuyển kỳ sau"
+    - "d chuyển kỳ sau"
+    - "tổng tiền chuyển kỳ sau"
+    - "số còn phải đóng chuyển kỳ sau"
+    - "chuyển kỳ sau"
+    - "chuyen ky sau"
+    - "closing_balance_vnd"
+footer_markers:
+  - "nguoi lap bieu"
+  - "giam doc"
+  - "chu ky"

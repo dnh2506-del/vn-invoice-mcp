@@ -1,0 +1,158 @@
+role: payroll_sheet
+profile_name: payroll_sheet
+verification_status: PENDING_REAL_SAMPLE
+layout_mode: flat_table
+header_scan_rows: 40
+min_header_matches: 3
+date_formats:
+  - "%d/%m/%Y"
+  - "%d-%m-%Y"
+  - "%Y-%m-%d"
+  - "%d/%m/%y"
+day_first: true
+column_aliases:
+  emp_code:
+    - "mã nv"
+    - "ma nv"
+    - "mã nhân viên"
+    - "ma nhan vien"
+    - "employee code"
+    - "emp_code"
+    - "emp code"
+  full_name:
+    - "họ và tên"
+    - "ho va ten"
+    - "họ tên"
+    - "ho ten"
+    - "tên nhân viên"
+    - "ten nhan vien"
+    - "full name"
+    - "full_name"
+  bhxh_id:
+    - "mã số bhxh"
+    - "ma so bhxh"
+    - "mã bhxh"
+    - "ma bhxh"
+    - "số sổ bhxh"
+    - "so so bhxh"
+    - "số bhxh"
+    - "so bhxh"
+    - "bhxh_id"
+    - "bhxh id"
+  cccd:
+    - "cccd"
+    - "cmnd"
+    - "số cccd"
+    - "so cccd"
+    - "căn cước công dân"
+    - "can cuoc cong dan"
+    - "personal id"
+  bank_account:
+    - "stk nhận lương"
+    - "stk nhan luong"
+    - "số tài khoản"
+    - "so tai khoan"
+    - "tài khoản nhận lương"
+    - "tai khoan nhan luong"
+    - "stk"
+    - "bank_account"
+    - "bank account"
+  department:
+    - "phòng ban"
+    - "phong ban"
+    - "bộ phận"
+    - "bo phan"
+    - "department"
+  insurance_group:
+    - "nhóm đối tượng"
+    - "nhom doi tuong"
+    - "đối tượng bhxh"
+    - "doi tuong bhxh"
+    - "insurance_group"
+    - "insurance group"
+  insurance_salary_vnd:
+    - "lương đóng bhxh"
+    - "luong dong bhxh"
+    - "mức lương đóng bhxh"
+    - "muc luong dong bhxh"
+    - "lương cơ bản"
+    - "luong co ban"
+    - "insurance_salary_vnd"
+    - "insurance salary"
+  gross_salary_vnd:
+    - "tổng lương"
+    - "tong luong"
+    - "lương gross"
+    - "luong gross"
+    - "gross_salary_vnd"
+    - "gross salary"
+  employee_bhxh_vnd:
+    - "bhxh nlđ"
+    - "bhxh nld"
+    - "nld bhxh"
+    - "employee_bhxh_vnd"
+  employee_bhyt_vnd:
+    - "bhyt nlđ"
+    - "bhyt nld"
+    - "nld bhyt"
+    - "employee_bhyt_vnd"
+  employee_bhtn_vnd:
+    - "bhtn nlđ"
+    - "bhtn nld"
+    - "nld bhtn"
+    - "employee_bhtn_vnd"
+  employer_bhxh_vnd:
+    - "bhxh dn"
+    - "dn bhxh"
+    - "bhxh công ty"
+    - "employer_bhxh_vnd"
+  employer_bhyt_vnd:
+    - "bhyt dn"
+    - "dn bhyt"
+    - "bhyt công ty"
+    - "employer_bhyt_vnd"
+  employer_bhtn_vnd:
+    - "bhtn dn"
+    - "dn bhtn"
+    - "bhtn công ty"
+    - "employer_bhtn_vnd"
+  employee_total_ins_vnd:
+    - "tổng bh nlđ"
+    - "tong bh nld"
+    - "trích bhxh nlđ"
+    - "trich bhxh nld"
+    - "employee_total_ins_vnd"
+  employer_total_ins_vnd:
+    - "tổng bh dn"
+    - "tong bh dn"
+    - "trích bhxh dn"
+    - "trich bhxh dn"
+    - "employer_total_ins_vnd"
+  net_pay_vnd:
+    - "thực lĩnh"
+    - "thuc linh"
+    - "lương thực lĩnh"
+    - "luong thuc linh"
+    - "net pay"
+    - "net_pay_vnd"
+  working_days:
+    - "ngày công"
+    - "ngay cong"
+    - "công thực tế"
+    - "working_days"
+  unpaid_leave_days:
+    - "ngày nghỉ không lương"
+    - "ngay nghi khong luong"
+    - "nghỉ ốm/thai sản"
+    - "unpaid_leave_days"
+  note:
+    - "ghi chú"
+    - "ghi chu"
+    - "note"
+footer_markers:
+  - "tong cong"
+  - "cong phat sinh"
+  - "nguoi lap bieu"
+  - "ke toan truong"
+  - "giam doc"
+  - "total"

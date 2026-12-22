@@ -39,6 +39,37 @@ BANK_ACCOUNT_CONTEXT_RE = re.compile(
 )
 _STK_SEP_RE = re.compile(r"[ \t.\-]+")
 
+# Context-gated 10-digit BHXH ID PII rule — kept in exact parity with check_sensitive_data.py.
+BHXH_CONTEXT_RE = re.compile(
+    r"(?i)\b(?:ma[\s_]*so[\s_]*bhxh|ma[\s_]*bhxh|so[\s_]*so[\s_]*bhxh|"
+    r"so[\s_]*bhxh|bhxh[\s_]*(?:id|no|number|code)|"
+    r"social[\s_]+insurance[\s_]+(?:no|id|number))\b"
+    r"[ \t\"'`:=\\\-><\/#|,;]{1,8}"
+    r"(\d(?:[ \t.\-]{0,2}\d){9})(?!\d)"
+)
+
+
+def _fold_vi_ascii(text: str) -> str:
+    """Fold Vietnamese diacritics to ASCII (stdlib-only) for context-gated PII scanning."""
+    nfc = unicodedata.normalize("NFC", text).replace("đ", "d").replace("Đ", "D")
+    nfd = unicodedata.normalize("NFD", nfc)
+    return "".join(ch for ch in nfd if unicodedata.category(ch) != "Mn")
+
+
+def is_exempt_synthetic_bhxh_id(digits: str) -> bool:
+    """Return True if normalized BHXH ID digits carry synthetic `99...` or `0000...` prefix."""
+    return digits.startswith("99") or digits.startswith("0000")
+
+
+def has_real_bhxh_id_pii(text: str) -> bool:
+    """Return True if `text` contains a context-gated non-synthetic 10-digit BHXH ID."""
+    folded = _fold_vi_ascii(text)
+    for match in BHXH_CONTEXT_RE.finditer(folded):
+        digits = _STK_SEP_RE.sub("", match.group(1))
+        if len(digits) == 10 and digits.isdigit() and not is_exempt_synthetic_bhxh_id(digits):
+            return True
+    return False
+
 
 def is_exempt_synthetic_bank_account(digits: str) -> bool:
     """Return True if normalized bank account digits carry synthetic `99...` or `0000...` prefix."""
@@ -105,7 +136,10 @@ def guarded(fn: Callable[_P, _R]) -> Callable[_P, _R]:
 
 __all__ = [
     "BANK_ACCOUNT_CONTEXT_RE",
+    "BHXH_CONTEXT_RE",
     "guarded",
     "has_real_bank_account_pii",
+    "has_real_bhxh_id_pii",
     "is_exempt_synthetic_bank_account",
+    "is_exempt_synthetic_bhxh_id",
 ]

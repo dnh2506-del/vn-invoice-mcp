@@ -66,6 +66,22 @@ _CODE_COL_SHAPE_RE = re.compile(r"^[A-Za-z]{2,8}[-_/]?\d{3,12}$")
 _DIGITS_10_RE = re.compile(r"(?<!\d)(\d{10}(?:-\d{3})?)(?!\d)")
 _DIGITS_12_RE = re.compile(r"(?<!\d)(\d{12})(?!\d)")
 _BANK_ACCT_DIGITS_RE = re.compile(r"(?<!\d)(\d{8,19})(?!\d)")
+_BHXH_DIGITS_RE = re.compile(r"(?<!\d)(\d(?:[ \t.\-]{0,2}\d){9})(?!\d)")
+_ID_SEP_RE = re.compile(r"[ \t.\-]+")
+_BHXH_CONTEXT_RE = re.compile(
+    r"(?i)\b(?:ma[\s_]*so[\s_]*bhxh|ma[\s_]*bhxh|so[\s_]*so[\s_]*bhxh|"
+    r"so[\s_]*bhxh|bhxh[\s_]*(?:id|no|number|code)|"
+    r"social[\s_]+insurance[\s_]+(?:no|id|number))\b"
+    r"[ \t\"'`:=\\\-><\/#|,;]{1,8}"
+    r"(\d(?:[ \t.\-]{0,2}\d){9})(?!\d)"
+)
+_BANK_CONTEXT_RE = re.compile(
+    r"(?i)\b(?:stknhang|stk|so[\s_]+tai[\s_]+khoan|"
+    r"account[\s_]+no|account[\s_]+number|bank[\s_]+account|iban)\b"
+    r"[ \t\"'`:=\\\-><\/#|,;]{1,8}"
+    r"(?:[A-Za-z]{2}\d{2}[ \t.\-]?)?"
+    r"(\d(?:[ \t.\-]?\d){7,18})(?!\d)"
+)
 
 _FREE_TEXT_HINTS = (
     "ten",
@@ -93,6 +109,11 @@ _FREE_TEXT_HINTS = (
     "chu tk",
     "beneficiary",
     "remitter",
+    "ho ten",
+    "ho va ten",
+    "nhan vien",
+    "employee",
+    "full name",
 )
 _BANK_ID_HINTS = (
     "stk",
@@ -101,7 +122,10 @@ _BANK_ID_HINTS = (
     "iban",
     "so tk",
     "tk doi ung",
+    "stk nhan luong",
+    "tai khoan nhan luong",
 )
+_BHXH_ID_HINTS = ("bhxh", "social insurance", "so so")
 _CATEGORY_HINTS = ("status", "category", "vendor", "loai", "kind", "hang", "airline", "pban")
 _DATE_HINTS = ("date", "ngay", "nlap")
 _AMOUNT_HINTS = ("amount", "total", "tien", "price", "gia", "tgtttbso", "thtien")
@@ -244,6 +268,50 @@ def _is_non_synthetic_bank_acct(raw_text: str) -> bool:
     return False
 
 
+def _fold_ascii(text: str) -> str:
+    nfc = unicodedata.normalize("NFC", text).replace("đ", "d").replace("Đ", "D")
+    nfd = unicodedata.normalize("NFD", nfc)
+    return "".join(ch for ch in nfd if unicodedata.category(ch) != "Mn")
+
+
+def _is_non_synthetic_bhxh_id(raw_text: str) -> bool:
+    for match in _BHXH_DIGITS_RE.finditer(raw_text):
+        digits = _ID_SEP_RE.sub("", match.group(1))
+        if (
+            len(digits) == 10
+            and digits.isdigit()
+            and not (digits.startswith("99") or digits.startswith("0000"))
+        ):
+            return True
+    return False
+
+
+def _has_contextual_real_bhxh(raw_text: str) -> bool:
+    folded = _fold_ascii(raw_text)
+    for match in _BHXH_CONTEXT_RE.finditer(folded):
+        digits = _ID_SEP_RE.sub("", match.group(1))
+        if (
+            len(digits) == 10
+            and digits.isdigit()
+            and not (digits.startswith("99") or digits.startswith("0000"))
+        ):
+            return True
+    return False
+
+
+def _has_contextual_real_bank_acct(raw_text: str) -> bool:
+    folded = _fold_ascii(raw_text)
+    for match in _BANK_CONTEXT_RE.finditer(folded):
+        digits = _ID_SEP_RE.sub("", match.group(1))
+        if (
+            8 <= len(digits) <= 19
+            and digits.isdigit()
+            and not (digits.startswith("99") or digits.startswith("0000"))
+        ):
+            return True
+    return False
+
+
 def _scan_cell(
     *,
     table_label: str,
@@ -252,6 +320,7 @@ def _scan_cell(
     raw_value: object,
     is_free_text: bool,
     is_bank_id: bool = False,
+    is_bhxh_id: bool = False,
     short_sensitive: frozenset[str],
     long_sensitive: tuple[str, ...],
     real: RealReference,
@@ -282,8 +351,10 @@ def _scan_cell(
             )
         )
 
-    # Check 3b: real non-synthetic bank account / STK in bank ID columns
-    if is_bank_id and _is_non_synthetic_bank_acct(raw_text):
+    # Check 3b: real non-synthetic bank account / STK in bank ID columns or labeled text
+    if (is_bank_id and _is_non_synthetic_bank_acct(raw_text)) or _has_contextual_real_bank_acct(
+        raw_text
+    ):
         failures.append(
             LeakIssue(
                 code="LK010_REAL_BANK_ACCOUNT_OR_REF",
@@ -292,6 +363,19 @@ def _scan_cell(
                 column=col_alias,
                 row_index=row_index,
                 detail="Non-synthetic bank account number detected",
+            )
+        )
+
+    # Check 3c: real non-synthetic 10-digit BHXH ID in BHXH columns or labeled text
+    if (is_bhxh_id and _is_non_synthetic_bhxh_id(raw_text)) or _has_contextual_real_bhxh(raw_text):
+        failures.append(
+            LeakIssue(
+                code="LK011_REAL_BHXH_ID",
+                severity="ERROR",
+                table_or_file=table_label,
+                column=col_alias,
+                row_index=row_index,
+                detail="Non-synthetic 10-digit BHXH social insurance ID detected",
             )
         )
 
@@ -374,6 +458,26 @@ def _scan_tabular_view(
     col_aliases = [f"col_{idx + 1:02d}" for idx in range(len(view.columns))]
     free_text_flags = [_has_hint(col, _FREE_TEXT_HINTS) for col in view.columns]
     bank_id_flags = [_has_hint(col, _BANK_ID_HINTS) for col in view.columns]
+    bhxh_id_flags = [_has_hint(col, _BHXH_ID_HINTS) for col in view.columns]
+
+    # Also scan column headers/banner labels themselves for real PII/IDs.
+    for c_idx, col_text in enumerate(view.columns):
+        _scan_cell(
+            table_label=view.label,
+            col_alias=col_aliases[c_idx],
+            row_index=-1,
+            raw_value=col_text,
+            is_free_text=True,
+            is_bank_id=False,
+            is_bhxh_id=False,
+            short_sensitive=short_sensitive,
+            long_sensitive=long_sensitive,
+            real=real,
+            failures=failures,
+            regen_candidates=regen_candidates,
+            rare_phrase_hits=[0],
+            code_hits=[0],
+        )
     cat_idx = next((i for i, c in enumerate(view.columns) if _has_hint(c, _CATEGORY_HINTS)), None)
     date_idx = next((i for i, c in enumerate(view.columns) if _has_hint(c, _DATE_HINTS)), None)
     amt_idx = next((i for i, c in enumerate(view.columns) if _has_hint(c, _AMOUNT_HINTS)), None)
@@ -394,6 +498,7 @@ def _scan_tabular_view(
                 raw_value=cell,
                 is_free_text=free_text_flags[c_idx],
                 is_bank_id=bank_id_flags[c_idx],
+                is_bhxh_id=bhxh_id_flags[c_idx],
                 short_sensitive=short_sensitive,
                 long_sensitive=long_sensitive,
                 real=real,

@@ -1,0 +1,80 @@
+role: batch_payroll
+profile_name: batch_payroll
+verification_status: PENDING_REAL_SAMPLE
+layout_mode: flat_table
+header_scan_rows: 40
+min_header_matches: 3
+date_formats:
+  - "%d/%m/%Y"
+  - "%d-%m-%Y"
+  - "%Y-%m-%d"
+  - "%d/%m/%y"
+day_first: true
+column_aliases:
+  payment_date:
+    - "ngày chi"
+    - "ngay chi"
+    - "ngày chuyển"
+    - "ngay chuyen"
+    - "ngày giao dịch"
+    - "ngay giao dich"
+    - "payment_date"
+  emp_code:
+    - "mã nv"
+    - "ma nv"
+    - "mã nhân viên"
+    - "ma nhan vien"
+    - "emp_code"
+  full_name:
+    - "họ và tên"
+    - "ho va ten"
+    - "họ tên"
+    - "ho ten"
+    - "người thụ hưởng"
+    - "nguoi thu huong"
+    - "full_name"
+  cccd:
+    - "cccd"
+    - "cmnd"
+    - "số cccd"
+    - "so cccd"
+  bank_account:
+    - "stk nhận lương"
+    - "stk nhan luong"
+    - "số tài khoản"
+    - "so tai khoan"
+    - "tài khoản thụ hưởng"
+    - "tai khoan thu huong"
+    - "stk"
+    - "bank_account"
+  bank_name:
+    - "ngân hàng"
+    - "ngan hang"
+    - "bank_name"
+  amount_vnd:
+    - "số tiền"
+    - "so tien"
+    - "thực lĩnh"
+    - "thuc linh"
+    - "số tiền chi"
+    - "so tien chi"
+    - "amount_vnd"
+    - "amount"
+  tx_ref:
+    - "mã tham chiếu"
+    - "ma tham chieu"
+    - "số tham chiếu"
+    - "so tham chieu"
+    - "số ct"
+    - "tx_ref"
+  memo:
+    - "nội dung"
+    - "noi dung"
+    - "diễn giải"
+    - "dien giai"
+    - "memo"
+footer_markers:
+  - "tong cong"
+  - "nguoi lap bieu"
+  - "giam doc"
+  - "total"
