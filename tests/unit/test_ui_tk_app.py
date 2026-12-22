@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 import tkinter as tk
 from collections.abc import Callable, Sequence
@@ -294,19 +295,29 @@ def test_tk_dialog_provider_and_dnd_factory_and_launch(
         root.destroy()
 
 
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _strip_ansi(text: str) -> str:
+    return _ANSI_ESCAPE_RE.sub("", text)
+
+
 @pytest.mark.unit
 def test_cli_gui_help_and_desktop_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
     """`vninv gui --help` is visible and `vninv gui <paths>` delegates to `_launch_gui`."""
     runner = CliRunner()
-    root_help = runner.invoke(app, ["--help"])
+    plain_env = {"NO_COLOR": "1", "TERM": "dumb"}
+    root_help = runner.invoke(app, ["--help"], env=plain_env)
     assert root_help.exit_code == EXIT_OK
-    assert "gui" in root_help.stdout
-    assert "_guard" not in root_help.stdout
+    root_text = _strip_ansi(root_help.stdout)
+    assert "gui" in root_text
+    assert "_guard" not in root_text
 
-    gui_help = runner.invoke(app, ["gui", "--help"])
+    gui_help = runner.invoke(app, ["gui", "--help"], env=plain_env)
     assert gui_help.exit_code == EXIT_OK
-    assert "--job-file" in gui_help.stdout
-    assert "--result-file" in gui_help.stdout
+    gui_text = _strip_ansi(gui_help.stdout)
+    assert "--job-file" in gui_text
+    assert "--result-file" in gui_text
 
     seen: list[list[str]] = []
     monkeypatch.setattr(gui_cmd, "_launch_gui", lambda paths: (seen.append(paths), EXIT_OK)[1])
