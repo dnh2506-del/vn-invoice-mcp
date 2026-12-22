@@ -72,8 +72,10 @@ profile.json
 *.xlsx
 *.xls
 *.xlsm
+*.xlam
 *.xml
 
 !tests/fixtures/synthetic/**
 !tests/fixtures/real_sanitized/**
 !examples/shadow_demo/**
+!addin/customUI14.xml

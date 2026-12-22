@@ -96,6 +96,8 @@ exclude = [
 "profiles/example_invoice_request.yaml" = "vn_invoice_mcp/profiles/example_invoice_request.yaml"
 "profiles/example_monthly_sheet.yaml" = "vn_invoice_mcp/profiles/example_monthly_sheet.yaml"
 "profiles/example_standard_table.yaml" = "vn_invoice_mcp/profiles/example_standard_table.yaml"
+"addin/VnInvRibbon.bas" = "vn_invoice_mcp/addin/VnInvRibbon.bas"
+"addin/customUI14.xml" = "vn_invoice_mcp/addin/customUI14.xml"
 
 [tool.hatch.build.targets.sdist]
 exclude = [

@@ -214,6 +214,8 @@ def test_verify_wheel_archive_inspection_rules(tmp_path: Path) -> None:
         zf.writestr("vn_invoice_mcp/descriptions.py", "")
         for fname in BUILTIN_PROFILE_FILENAMES:
             zf.writestr(f"vn_invoice_mcp/profiles/{fname}", "name: ok\n")
+        zf.writestr("vn_invoice_mcp/addin/VnInvRibbon.bas", "Option Explicit\r\n")
+        zf.writestr("vn_invoice_mcp/addin/customUI14.xml", "<customUI/>")
     assert vw.inspect_wheel(good_whl) == []
 
     bad_whl = tmp_path / "bad.whl"
@@ -224,6 +226,8 @@ def test_verify_wheel_archive_inspection_rules(tmp_path: Path) -> None:
         zf.writestr(".env", "")
     whl_errs = vw.inspect_wheel(bad_whl)
     assert any("monthly_sheet.yaml" in e for e in whl_errs)
+    assert any("VnInvRibbon.bas" in e for e in whl_errs)
+    assert any("customUI14.xml" in e for e in whl_errs)
     assert any("py.typed" in e for e in whl_errs)
     assert any("scripts/helper.py" in e for e in whl_errs)
     assert any(".coverage" in e for e in whl_errs)
@@ -234,6 +238,8 @@ def test_verify_wheel_archive_inspection_rules(tmp_path: Path) -> None:
         for rel in (
             "pyproject.toml",
             *(f"profiles/{f}" for f in BUILTIN_PROFILE_FILENAMES),
+            "addin/VnInvRibbon.bas",
+            "addin/customUI14.xml",
         ):
             payload = b"ok\n"
             info = tarfile.TarInfo(name=f"arbitrary_root_dir/{rel}")
@@ -250,6 +256,8 @@ def test_verify_wheel_archive_inspection_rules(tmp_path: Path) -> None:
             tf.addfile(info, BytesIO(payload))
     sdist_errs: list[str] = vw.inspect_sdist(bad_sdist)
     assert any("airline_statement.yaml" in e for e in sdist_errs)
+    assert any("VnInvRibbon.bas" in e for e in sdist_errs)
+    assert any("customUI14.xml" in e for e in sdist_errs)
     assert any("dist/pkg.whl" in e for e in sdist_errs)
     assert any("build/temp.o" in e for e in sdist_errs)
     assert any(".coverage.1" in e for e in sdist_errs)

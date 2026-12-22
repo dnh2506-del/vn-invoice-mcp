@@ -33,14 +33,18 @@ def make_console(*, stderr: bool = False) -> Console:
 
 
 def emit_json(payload: dict[str, Any]) -> None:
-    """Write strictly valid, ANSI-free sorted JSON to stdout."""
+    """Write strictly valid, ANSI-free sorted JSON to stdout (no-op when stdout is None)."""
+    if sys.stdout is None:
+        return
     rendered = json.dumps(payload, sort_keys=True, ensure_ascii=False, indent=2) + "\n"
     sys.stdout.write(rendered)
     sys.stdout.flush()
 
 
 def emit_error(text: str) -> None:
-    """Write a bold red escaped error message to stderr."""
+    """Write a bold red escaped error message to stderr (no-op when stderr is None)."""
+    if sys.stderr is None:
+        return
     console = make_console(stderr=True)
     console.print(f"[bold red]{escape(text)}[/bold red]")
 

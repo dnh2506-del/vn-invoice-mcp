@@ -27,6 +27,8 @@ ALLOWED_DATA_PREFIXES = (
     "examples/shadow_demo/",
 )
 
+ALLOWED_ASSET_PATHS = frozenset({"addin/customUI14.xml"})
+
 FORBIDDEN_DIR_PREFIXES = (
     "real_data/",
     "browser_profile/",
@@ -69,6 +71,9 @@ def check_file(path_str: str) -> list[str]:
 
     if any(normalized.startswith(prefix) for prefix in FORBIDDEN_DIR_PREFIXES):
         violations.append(f"{normalized}: files under sensitive directory are not allowed")
+        return violations
+
+    if normalized in ALLOWED_ASSET_PATHS:
         return violations
 
     is_allowed_data_path = any(normalized.startswith(prefix) for prefix in ALLOWED_DATA_PREFIXES)

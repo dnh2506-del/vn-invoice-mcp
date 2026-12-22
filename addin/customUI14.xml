@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui">
+  <ribbon>
+    <tabs>
+      <tab id="tabVnInvoice" label="VN Invoice">
+        <group id="grpVnInvoiceActions" label="Kiểm tra &amp; Đối soát (Offline)">
+          <button
+            id="btnVnInvRecon"
+            label="Đối soát XML - Excel"
+            size="large"
+            imageMso="ReviewAcceptChange"
+            onAction="VnInv_OnRecon" />
+          <button
+            id="btnVnInvAudit"
+            label="Kiểm tra hóa đơn XML"
+            size="large"
+            imageMso="FileInspectDocument"
+            onAction="VnInv_OnAudit" />
+          <button
+            id="btnVnInvApplyReview"
+            label="Áp dụng duyệt Vàng"
+            size="large"
+            imageMso="ReviewTrackChanges"
+            onAction="VnInv_OnApplyReview" />
+          <button
+            id="btnVnInvOpenGui"
+            label="Mở giao diện Desktop"
+            size="large"
+            imageMso="ApplicationOptionsDialog"
+            onAction="VnInv_OnOpenGui" />
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>

@@ -20,6 +20,10 @@ REQUIRED_PROFILE_SUFFIXES: tuple[str, ...] = (
     "airline_statement.yaml",
     "invoice_request.yaml",
 )
+REQUIRED_ADDIN_SUFFIXES: tuple[str, ...] = (
+    "VnInvRibbon.bas",
+    "customUI14.xml",
+)
 DEFAULT_TIMEOUT_SECONDS = 30
 PIP_INSTALL_TIMEOUT_SECONDS = 120
 
@@ -41,6 +45,14 @@ def _check_required_profiles(paths: list[str], label: str) -> list[str]:
     return errors
 
 
+def _check_required_addin_assets(paths: list[str], label: str) -> list[str]:
+    errors: list[str] = []
+    for suffix in REQUIRED_ADDIN_SUFFIXES:
+        if not any(item.endswith(suffix) for item in paths):
+            errors.append(f"{label}: missing required add-in asset ending with '{suffix}'")
+    return errors
+
+
 def inspect_wheel(whl_path: Path) -> list[str]:
     """Validate `.whl` archive contents without unpacking to the repository."""
     errors: list[str] = []
@@ -51,6 +63,7 @@ def inspect_wheel(whl_path: Path) -> list[str]:
         members = [_norm_archive_path(name) for name in zf.namelist()]
 
     errors.extend(_check_required_profiles(members, "wheel"))
+    errors.extend(_check_required_addin_assets(members, "wheel"))
 
     if not any(item == "py.typed" or item.endswith("/py.typed") for item in members):
         errors.append("wheel: missing py.typed marker")
@@ -80,6 +93,7 @@ def inspect_sdist(sdist_path: Path) -> list[str]:
                 rel_members.append(rel)
 
     errors.extend(_check_required_profiles(rel_members, "sdist"))
+    errors.extend(_check_required_addin_assets(rel_members, "sdist"))
 
     for rel in rel_members:
         if rel == "dist" or rel.startswith("dist/") or rel == "build" or rel.startswith("build/"):
@@ -283,6 +297,43 @@ def verify_installed_wheel(
             env=clean_env,
             timeout=timeout,
             label="vninv mcp --help",
+        )
+        _run_checked(
+            [str(vninv_exe), "gui", "--help"],
+            cwd=outside_cwd,
+            env=clean_env,
+            timeout=timeout,
+            label="vninv gui --help",
+        )
+        _run_checked(
+            [str(vninv_exe), "desktop", "--help"],
+            cwd=outside_cwd,
+            env=clean_env,
+            timeout=timeout,
+            label="vninv desktop --help",
+        )
+        _run_checked(
+            [str(vninv_exe), "excel-addin", "--help"],
+            cwd=outside_cwd,
+            env=clean_env,
+            timeout=timeout,
+            label="vninv excel-addin --help",
+        )
+        _run_checked(
+            [
+                str(venv_python),
+                "-c",
+                (
+                    "from vn_invoice_mcp.ui.excel_addin import get_addin_resource_bytes; "
+                    "raw = get_addin_resource_bytes('VnInvRibbon.bas'); "
+                    "assert all(b < 128 for b in raw); "
+                    "assert len(get_addin_resource_bytes('customUI14.xml')) > 0"
+                ),
+            ],
+            cwd=outside_cwd,
+            env=clean_env,
+            timeout=timeout,
+            label="packaged addin assets check",
         )
         _run_checked(
             [

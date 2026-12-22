@@ -80,6 +80,7 @@ _ALLOWED_DATA_PREFIXES: tuple[str, ...] = (
     "tests/fixtures/real_sanitized/",
     "examples/shadow_demo/",
 )
+_ALLOWED_ASSET_PATHS: frozenset[str] = frozenset({"addin/customUI14.xml"})
 _TEXT_SCAN_EXTS: frozenset[str] = frozenset(
     {".xml", ".csv", ".json", ".yaml", ".yml", ".txt", ".sql"}
 )
@@ -191,6 +192,8 @@ def check_staged_paths(paths: Sequence[str]) -> list[str]:
             violations.append(f"{norm}: sensitive directory is blocked")
             continue
 
+        if norm in _ALLOWED_ASSET_PATHS:
+            continue
         is_allowed_prefix = any(norm.startswith(prefix) for prefix in _ALLOWED_DATA_PREFIXES)
         if suffix in _FORBIDDEN_EXTS and not is_allowed_prefix:
             violations.append(f"{norm}: raw data extension '{suffix}' blocked outside allowlist")
