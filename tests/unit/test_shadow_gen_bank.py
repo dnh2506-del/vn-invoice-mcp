@@ -159,3 +159,141 @@ def test_generate_shadow_bank_custom_invoices_validation_and_leak_check(tmp_path
         encoding="utf-8",
     )
     assert _check_raw_xls_canary(res.statement_path, real) is False
+
+
+@pytest.mark.unit
+def test_verify_leak_blocks_all_four_bank_canary_vectors(tmp_path: Path) -> None:
+    """`verify_leak` catches real STK, `tx_ref`, counterparty name, and `raw_memo` leaks."""
+    import csv
+
+    import openpyxl
+
+    from vn_invoice_mcp.shadow.profiler import profile_sources
+    from vn_invoice_mcp.shadow.verify import verify_leak
+
+    # Build synthetic "real" values dynamically at runtime (never literal real PII/STK).
+    real_acct = "".join(("1903", "8821", "4455"))
+    real_cp_acct = "".join(("0071", "0044", "9988", "2"))
+    real_tx_ref = "_".join(("FT26123", "REALREF", "9Q8X"))
+    real_cp_name = " ".join(("CONG TY", "CANARYX", "THUONG MAI", "Q9M7"))
+    real_memo = " ".join(("Thanh toan hop dong", "HDREAL", "Z7K4M9", "dot cuoi"))
+
+    real_csv = tmp_path / "real_bank.csv"
+    with real_csv.open("w", encoding="utf-8-sig", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["Ngày giao dịch", "Số CT", "Nợ", "Có", "Nội dung", "Tên đối tác", "TK đối ứng"])
+        for i in range(6):
+            w.writerow(
+                [
+                    f"2026-05-0{i + 1}",
+                    real_tx_ref if i == 0 else f"FTREAL{i:04d}ZZ",
+                    "1000000",
+                    "",
+                    real_memo if i == 0 else f"Noi dung real {i} QZ99",
+                    real_cp_name,
+                    real_cp_acct,
+                ]
+            )
+
+    _, real_ref = profile_sources([real_csv], k=2)
+    assert real_tx_ref.lower() in {v.lower() for v in real_ref.sensitive_values}
+    assert real_cp_acct in real_ref.sensitive_values
+
+    # Check all 4 leak vectors on xlsx, csv, and html_xls shadow outputs.
+    for fmt, field, value, expected_codes in (
+        ("csv", "account_no", real_acct, {"LK010_REAL_BANK_ACCOUNT_OR_REF"}),
+        ("csv", "counterparty_account", real_cp_acct, {"LK010_REAL_BANK_ACCOUNT_OR_REF"}),
+        (
+            "csv",
+            "tx_ref",
+            real_tx_ref,
+            {"LK001_RAW_SENSITIVE_VALUE", "LK002_HIGH_ENTROPY_ID_MATCH"},
+        ),
+        (
+            "xlsx",
+            "counterparty_name",
+            real_cp_name,
+            {"LK001_RAW_SENSITIVE_VALUE", "LK003_OOV_TOKEN_LEAK"},
+        ),
+        (
+            "xlsx",
+            "memo",
+            real_memo,
+            {"LK001_RAW_SENSITIVE_VALUE", "LK003_OOV_TOKEN_LEAK"},
+        ),
+        (
+            "html_xls",
+            "counterparty_account",
+            real_cp_acct,
+            {"LK010_REAL_BANK_ACCOUNT_OR_REF"},
+        ),
+        (
+            "html_xls",
+            "tx_ref",
+            real_tx_ref,
+            {"LK001_RAW_SENSITIVE_VALUE", "LK002_HIGH_ENTROPY_ID_MATCH"},
+        ),
+    ):
+        case_dir = tmp_path / f"leak_{fmt}_{field}"
+        res = generate_shadow_bank_statement(case_dir, bank="vcb", output_format=fmt, seed=11)
+        if fmt == "csv":
+            txt = res.statement_path.read_text(encoding="utf-8-sig")
+            if field == "account_no":
+                txt = f"STK: {value}\n" + txt
+            else:
+                txt = txt + f"\n2026-05-01,{value},100000,0,0,OK,Ben,990011223344\n"
+            res.statement_path.write_text(txt, encoding="utf-8-sig")
+            if field == "counterparty_account":
+                rows_csv = [
+                    r
+                    for r in csv.reader(res.statement_path.read_text("utf-8-sig").splitlines())
+                    if r
+                ]
+                # Replace synthetic counterparty account cell in last column of the appended row.
+                rows_csv[-1][-1] = value
+                with res.statement_path.open("w", encoding="utf-8-sig", newline="") as out_fh:
+                    csv.writer(out_fh).writerows(rows_csv)
+        elif fmt == "xlsx":
+            wb = openpyxl.load_workbook(res.statement_path)
+            try:
+                ws = wb.active
+                assert ws is not None
+                target_col = 5 if field == "memo" else 7
+                ws.cell(row=4, column=target_col, value=value)
+                wb.save(res.statement_path)
+            finally:
+                wb.close()
+        else:
+            import re
+
+            raw_html = res.statement_path.read_text(encoding="utf-8")
+            if field == "counterparty_account":
+                res.statement_path.write_text(
+                    re.sub(r"<td>9900\d+</td>", f"<td>{value}</td>", raw_html, count=1),
+                    encoding="utf-8",
+                )
+            else:
+                res.statement_path.write_text(
+                    re.sub(r"<td>MBVCB[A-Za-z0-9]+</td>", f"<td>{value}</td>", raw_html, count=1),
+                    encoding="utf-8",
+                )
+
+        # For account_no banner in CSV (single-cell row with STK prefix), ensure Check 3b triggers.
+        if field == "account_no":
+            # Also put real_acct in a proper account column cell (skip header rows with text).
+            rows_csv = list(csv.reader(res.statement_path.read_text("utf-8-sig").splitlines()))
+            header_seen = False
+            for r in rows_csv:
+                if len(r) >= 8:
+                    if not header_seen:
+                        header_seen = True
+                        continue
+                    r[-1] = value
+                    break
+            with res.statement_path.open("w", encoding="utf-8-sig", newline="") as out_fh:
+                csv.writer(out_fh).writerows(rows_csv)
+
+        rep = verify_leak(case_dir, real_ref)
+        found_codes = {issue.code for issue in rep.failures}
+        assert rep.passed is False, f"Expected leak fail for {fmt}/{field}"
+        assert found_codes & expected_codes, f"{fmt}/{field}: {found_codes} vs {expected_codes}"

@@ -646,6 +646,85 @@ def test_shadow_verify_leak_and_fidelity_canary_safety(tmp_path: Path) -> None:
     assert r_fid_fail.exit_code == EXIT_FINDINGS
     assert json.loads(r_fid_fail.stdout)["passed"] is False
 
+    # Human table output for verify fidelity (pass & fail) + verify leak without --profile
+    r_fid_tbl = runner.invoke(
+        app,
+        ["shadow", "verify", "fidelity", str(pop_prof), str(empty_dir), "--lang", "vi"],
+    )
+    assert r_fid_tbl.exit_code == EXIT_FINDINGS
+    assert "0" in r_fid_tbl.stdout
+
+    r_leak_no_prof = runner.invoke(
+        app,
+        ["shadow", "verify", "leak", str(empty_dir), "--real", str(real_xlsx)],
+    )
+    assert r_leak_no_prof.exit_code == EXIT_OK
+
+    # shadow generate bank & three-way across xlsx / csv / html_xls (in-process coverage)
+    for bank_fmt, want_json in (("csv", False), ("xlsx", True), ("html_xls", False)):
+        args_b = [
+            "shadow",
+            "generate",
+            "bank",
+            "--bank",
+            "vcb",
+            "--bank-format",
+            bank_fmt,
+            "--rows",
+            "6",
+            "--seed",
+            "42",
+            "--out",
+            str(tmp_path / f"cli_bank_{bank_fmt}"),
+        ]
+        if want_json:
+            args_b.append("--json")
+        rb = runner.invoke(app, args_b)
+        assert rb.exit_code == EXIT_OK
+
+        args_tw = [
+            "shadow",
+            "generate",
+            "three-way",
+            "--bank",
+            "vcb",
+            "--bank-format",
+            bank_fmt,
+            "--rows",
+            "6",
+            "--seed",
+            "42",
+            "--out",
+            str(tmp_path / f"cli_tw_{bank_fmt}"),
+        ]
+        if want_json:
+            args_tw.append("--json")
+        rtw = runner.invoke(app, args_tw)
+        assert rtw.exit_code == EXIT_OK
+
+    # ProfileLeakError during shadow generate (caught in inner try block) -> exit 1
+    from unittest.mock import patch
+
+    with patch(
+        "vn_invoice_mcp.cli.shadow_cmd.generate_recon_pair",
+        side_effect=ProfileLeakError("inner leak"),
+    ):
+        r_inner = runner.invoke(
+            app,
+            [
+                "shadow",
+                "generate",
+                "recon-pair",
+                "--rows",
+                "6",
+                "--seed",
+                "1",
+                "--out",
+                str(tmp_path / "cli_inner_leak"),
+            ],
+        )
+    assert r_inner.exit_code == EXIT_FINDINGS
+
 
 @pytest.mark.unit
 def test_doctor_init_and_hidden_guard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

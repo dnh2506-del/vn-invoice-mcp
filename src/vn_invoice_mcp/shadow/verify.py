@@ -99,6 +99,8 @@ _BANK_ID_HINTS = (
     "account",
     "tai khoan",
     "iban",
+    "so tk",
+    "tk doi ung",
 )
 _CATEGORY_HINTS = ("status", "category", "vendor", "loai", "kind", "hang", "airline", "pban")
 _DATE_HINTS = ("date", "ngay", "nlap")
@@ -125,19 +127,33 @@ def _is_code_value(text: str) -> bool:
     return _CODE_COL_SHAPE_RE.fullmatch(text.strip()) is not None
 
 
+def _split_banner_header(
+    table_rows: list[tuple[object, ...]],
+) -> tuple[tuple[str, ...], tuple[tuple[object, ...], ...]]:
+    header_idx = 0
+    first_non_empty = sum(1 for c in table_rows[0] if c is not None and str(c).strip())
+    if first_non_empty <= 1 and len(table_rows) >= 2:
+        for cand_idx in range(1, min(len(table_rows), 10)):
+            cand_non_empty = sum(
+                1 for c in table_rows[cand_idx] if c is not None and str(c).strip()
+            )
+            if cand_non_empty >= 3:
+                header_idx = cand_idx
+                break
+    cols = tuple(
+        str(c) if c is not None else f"col_{i + 1:02d}"
+        for i, c in enumerate(table_rows[header_idx])
+    )
+    data_rows = tuple(table_rows[:header_idx]) + tuple(table_rows[header_idx + 1 :])
+    return cols, data_rows
+
+
 def _read_csv_view(path: Path, rel_label: str) -> _TabularView | None:
     raw = path.read_text(encoding="utf-8-sig", errors="replace")
-    parsed = list(csv.reader(io.StringIO(raw)))
+    parsed: list[tuple[object, ...]] = [tuple(r) for r in csv.reader(io.StringIO(raw))]
     if not parsed:
         return None
-    # Detect whether row 0 is a single-cell banner (common on bank statements).
-    if len(parsed) >= 2 and len(parsed[0]) == 1 and len(parsed[1]) >= 2:
-        banner_row = (parsed[0][0], *([""] * (len(parsed[1]) - 1)))
-        cols = tuple(str(c) for c in parsed[1])
-        rows = (banner_row, *(tuple(cell for cell in r) for r in parsed[2:]))
-        return _TabularView(label=rel_label, columns=cols, rows=rows)
-    cols = tuple(str(c) for c in parsed[0])
-    rows = tuple(tuple(cell for cell in r) for r in parsed[1:])
+    cols, rows = _split_banner_header(parsed)
     return _TabularView(label=rel_label, columns=cols, rows=rows)
 
 
@@ -155,7 +171,7 @@ def _read_html_xls_view(path: Path, rel_label: str) -> _TabularView | None:
     parser = etree.HTMLParser(recover=True, encoding="utf-8")
     root = etree.fromstring(wrapped.encode("utf-8"), parser=parser)
     etree.strip_elements(root, "script", "style", "iframe", "link", "object", with_tail=False)
-    table_rows: list[tuple[str, ...]] = []
+    table_rows: list[tuple[object, ...]] = []
     for tr in root.xpath("//tr"):
         if tr.xpath(".//table"):
             continue
@@ -165,14 +181,8 @@ def _read_html_xls_view(path: Path, rel_label: str) -> _TabularView | None:
         table_rows.append(tuple("".join(str(part) for part in c.itertext()).strip() for c in cells))
     if not table_rows:
         return None
-    if len(table_rows) >= 2 and len(table_rows[0]) == 1 and len(table_rows[1]) >= 2:
-        banner = (table_rows[0][0], *([""] * (len(table_rows[1]) - 1)))
-        return _TabularView(
-            label=rel_label,
-            columns=table_rows[1],
-            rows=(banner, *table_rows[2:]),
-        )
-    return _TabularView(label=rel_label, columns=table_rows[0], rows=tuple(table_rows[1:]))
+    cols, rows = _split_banner_header(table_rows)
+    return _TabularView(label=rel_label, columns=cols, rows=rows)
 
 
 def _read_xlsx_views(path: Path, rel_label: str) -> list[_TabularView]:
@@ -182,17 +192,15 @@ def _read_xlsx_views(path: Path, rel_label: str) -> list[_TabularView]:
         wb = openpyxl.load_workbook(path, data_only=True, read_only=True, keep_links=False)
         for sheet_name in wb.sheetnames:
             ws = wb[sheet_name]
-            all_rows = [tuple(r) for r in ws.iter_rows(values_only=True)]
+            all_rows: list[tuple[object, ...]] = [tuple(r) for r in ws.iter_rows(values_only=True)]
             if not all_rows:
                 continue
-            cols = tuple(
-                str(c) if c is not None else f"col_{i + 1:02d}" for i, c in enumerate(all_rows[0])
-            )
+            cols, data_rows = _split_banner_header(all_rows)
             views.append(
                 _TabularView(
                     label=f"{rel_label}#{sheet_name}",
                     columns=cols,
-                    rows=tuple(all_rows[1:]),
+                    rows=data_rows,
                 )
             )
     finally:

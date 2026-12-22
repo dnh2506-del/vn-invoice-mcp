@@ -332,3 +332,250 @@ def test_run_job_file_and_cli_gui_job_file(tmp_path: Path) -> None:
 
     # Confirm read_job_request succeeds on valid file without deleting it.
     assert read_job_request(job_file).shadow_seed == 99
+
+
+@pytest.mark.unit
+def test_controller_extra_branches_for_high_coverage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cover remaining `UiController` branches (defaults, 3-way out_dir, profile paths, errors)."""
+    from decimal import Decimal
+    from types import SimpleNamespace
+
+    from vn_invoice_mcp.cli.exit_codes import CliUsageError
+    from vn_invoice_mcp.shadow.gen_bank import generate_three_way_shadow_bundle
+    from vn_invoice_mcp.ui.controller import _dec_str, _format_created_at
+
+    assert _dec_str(Decimal("12.50")) == "12.5"
+    assert _dec_str(Decimal("0")) == "0"
+    assert _format_created_at(_fixed_clock(), deterministic=False) == "2026-12-22 08:30:00"
+
+    # Default clock controller
+    default_ctrl = UiController()
+    assert default_ctrl.is_busy is False
+
+    # Missing packaged profile error branch
+    monkeypatch.setattr(
+        "vn_invoice_mcp.ui.controller.iter_builtin_profile_yaml_texts",
+        lambda: (),
+    )
+    with pytest.raises(JobProtocolError) as exc_miss:
+        load_builtin_profile("standard_table")
+    assert exc_miss.value.exit_code == EXIT_INPUT_ERROR
+    monkeypatch.undo()
+
+    ctrl = UiController(clock_fn=_fixed_clock)
+
+    # execute() catches CliUsageError cleanly
+    def _raise_usage(_req: JobRequest) -> Any:
+        raise CliUsageError("bad cli usage")
+
+    monkeypatch.setattr(ctrl, "_run_shadow", _raise_usage)
+    res_usage = ctrl.execute(JobRequest(action=JobAction.SHADOW, out_dir=str(tmp_path)))
+    assert res_usage.exit_code == EXIT_USAGE
+    monkeypatch.undo()
+
+    # run_job_file handles write_job_result error & missing result parent dir
+    job_file = tmp_path / "job_ok.json"
+    job_file.write_text(
+        json.dumps(
+            {
+                "schema_version": JOB_SCHEMA_VERSION,
+                "action": "shadow",
+                "out_dir": str(tmp_path / "jf_out"),
+                "shadow_rows": 6,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def _boom_write(_res: Any, _path: Path) -> None:
+        raise JobProtocolError(EXIT_INPUT_ERROR, "cannot write")
+
+    monkeypatch.setattr("vn_invoice_mcp.ui.controller.write_job_result", _boom_write)
+    assert ctrl.run_job_file(job_file, result_path=tmp_path / "r.json") == EXIT_INPUT_ERROR
+    monkeypatch.undo()
+
+    bad_job_file = tmp_path / "job_bad.json"
+    bad_job_file.write_text('{"action": "nope"}', encoding="utf-8")
+    assert (
+        ctrl.run_job_file(bad_job_file, result_path=tmp_path / "no_parent" / "job_result.json")
+        == EXIT_USAGE
+    )
+
+    # Generate a synchronized 3-way shadow bundle for audit / recon / recon_3way branches
+    bundle = generate_three_way_shadow_bundle(
+        tmp_path / "tw_bundle",
+        rows=6,
+        seed=55,
+        bank="vcb",
+        output_format="xlsx",
+    )
+
+    # _run_audit in-memory (out_dir=None) and JSON-only (no xlsx repack)
+    audit_mem = ctrl.execute(
+        JobRequest(
+            action=JobAction.AUDIT,
+            xml_paths=(str(bundle.xml_dir),),
+            fail_on="never",
+        )
+    )
+    assert audit_mem.exit_code == EXIT_OK
+    assert audit_mem.output_paths == ()
+
+    audit_json_only = ctrl.execute(
+        JobRequest(
+            action=JobAction.AUDIT,
+            xml_paths=(str(bundle.xml_dir),),
+            out_dir=str(tmp_path / "audit_json_only"),
+            formats=("json",),
+            fail_on="never",
+            overwrite=True,
+        )
+    )
+    assert audit_json_only.exit_code == EXIT_OK
+
+    # _run_recon with builtin profile, in-memory, review_sheet=False, deterministic=False
+    recon_builtin = ctrl.execute(
+        JobRequest(
+            action=JobAction.RECON,
+            xml_paths=(str(bundle.xml_dir),),
+            excel_path=str(bundle.excel_path),
+            profile_name="standard_table",
+            out_dir=str(tmp_path / "recon_nondet"),
+            formats=("json",),
+            review_sheet=False,
+            deterministic=False,
+            overwrite=True,
+        )
+    )
+    assert recon_builtin.exit_code == EXIT_OK
+
+    # _run_recon_3way FULL path with out_dir (deterministic=True and deterministic=False)
+    tw_out_det = tmp_path / "tw_out_det"
+    tw_res = ctrl.execute(
+        JobRequest(
+            action=JobAction.RECON_3WAY,
+            xml_paths=(str(bundle.xml_dir),),
+            excel_path=str(bundle.excel_path),
+            bank_path=str(bundle.bank_statement_path),
+            bank_profile="vcb",
+            profile_name="auto",
+            flow_mode="payable",
+            out_dir=str(tw_out_det),
+            formats=("xlsx", "json", "md", "csv"),
+            deterministic=True,
+            overwrite=True,
+        )
+    )
+    assert tw_res.ok is True
+    assert tw_res.exit_code == EXIT_OK
+    assert len(tw_res.output_paths) == 4
+    assert int(tw_res.summary["bank_fee_count"]) >= 1
+
+    # _run_recon_3way with builtin profile_name & explicit profile_path & inspect->None
+    tw_builtin = ctrl.execute(
+        JobRequest(
+            action=JobAction.RECON_3WAY,
+            xml_paths=(str(bundle.xml_dir),),
+            excel_path=str(bundle.excel_path),
+            bank_path=str(bundle.bank_statement_path),
+            profile_name="standard_table",
+            bank_profile="auto",
+        )
+    )
+    assert tw_builtin.exit_code == EXIT_OK
+
+    prof_yaml = Path(__file__).resolve().parents[2] / "profiles" / "example_standard_table.yaml"
+    tw_yaml = ctrl.execute(
+        JobRequest(
+            action=JobAction.RECON_3WAY,
+            xml_paths=(str(bundle.xml_dir),),
+            excel_path=str(bundle.excel_path),
+            bank_path=str(bundle.bank_statement_path),
+            profile_path=str(prof_yaml),
+        )
+    )
+    assert tw_yaml.exit_code == EXIT_OK
+
+    recon_yaml = ctrl.execute(
+        JobRequest(
+            action=JobAction.RECON,
+            xml_paths=(str(bundle.xml_dir),),
+            excel_path=str(bundle.excel_path),
+            profile_path=str(prof_yaml),
+        )
+    )
+    assert recon_yaml.exit_code == EXIT_OK
+
+    # inspect_source returning None triggers EXIT_INPUT_ERROR on both recon & recon_3way
+    monkeypatch.setattr(
+        "vn_invoice_mcp.ui.controller.inspect_source",
+        lambda _p: SimpleNamespace(suggested_profile=None),
+    )
+    assert (
+        ctrl.execute(
+            JobRequest(
+                action=JobAction.RECON,
+                xml_paths=(str(bundle.xml_dir),),
+                excel_path=str(bundle.excel_path),
+            )
+        ).exit_code
+        == EXIT_INPUT_ERROR
+    )
+    assert (
+        ctrl.execute(
+            JobRequest(
+                action=JobAction.RECON_3WAY,
+                xml_paths=(str(bundle.xml_dir),),
+                excel_path=str(bundle.excel_path),
+                bank_path=str(bundle.bank_statement_path),
+            )
+        ).exit_code
+        == EXIT_INPUT_ERROR
+    )
+    monkeypatch.undo()
+
+    # _run_apply_review deterministic=False (json only) and token-mismatch branch
+    recon_rev = tmp_path / "recon_rev"
+    assert (
+        ctrl.execute(
+            JobRequest(
+                action=JobAction.RECON,
+                xml_paths=(str(bundle.xml_dir),),
+                excel_path=str(bundle.excel_path),
+                out_dir=str(recon_rev),
+                review_sheet=True,
+                overwrite=True,
+            )
+        ).exit_code
+        == EXIT_OK
+    )
+    assert (
+        ctrl.execute(
+            JobRequest(
+                action=JobAction.APPLY_REVIEW,
+                report_xlsx=str(recon_rev / "recon_report.xlsx"),
+                out_dir=str(tmp_path / "rev_nondet"),
+                formats=("json",),
+                deterministic=False,
+                overwrite=True,
+            )
+        ).exit_code
+        == EXIT_OK
+    )
+
+    monkeypatch.setattr(
+        "vn_invoice_mcp.ui.controller.verify_review_xlsx_state_token",
+        lambda _p, _t: (False, "mismatch"),
+    )
+    assert (
+        ctrl.execute(
+            JobRequest(
+                action=JobAction.APPLY_REVIEW,
+                report_xlsx=str(recon_rev / "recon_report.xlsx"),
+                out_dir=str(tmp_path / "rev_bad_tok"),
+            )
+        ).exit_code
+        == EXIT_INPUT_ERROR
+    )
