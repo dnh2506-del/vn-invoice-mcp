@@ -1,0 +1,122 @@
+bank_code: VCB
+bank_name: Vietcombank
+verification_status: PENDING_REAL_SAMPLE
+amount_model: hybrid
+header_scan_rows: 40
+min_header_matches: 3
+date_formats:
+  - "%d/%m/%Y"
+  - "%d-%m-%Y"
+  - "%Y-%m-%d"
+  - "%d/%m/%y"
+  - "%d/%m/%Y %H:%M:%S"
+day_first: true
+currency: VND
+bank_name_hints:
+  - vietcombank
+  - ngoai thuong
+  - vcb
+column_aliases:
+  date:
+    - "ngày giao dịch"
+    - "ngay giao dich"
+    - "ngày gd"
+    - "ngay gd"
+    - "transaction date"
+    - "tnx date"
+    - "date"
+  value_date:
+    - "ngày hiệu lực"
+    - "ngay hieu luc"
+    - "value date"
+  tx_ref:
+    - "số ct/ tham chiếu"
+    - "số ct"
+    - "so ct"
+    - "doc no"
+    - "mã giao dịch"
+    - "ma giao dich"
+    - "số tham chiếu"
+    - "so tham chieu"
+    - "reference"
+  debit:
+    - "số tiền ghi nợ"
+    - "so tien ghi no"
+    - "phát sinh nợ"
+    - "phat sinh no"
+    - "ghi nợ"
+    - "ghi no"
+    - "debit"
+    - "debit amount"
+  credit:
+    - "số tiền ghi có"
+    - "so tien ghi co"
+    - "phát sinh có"
+    - "phat sinh co"
+    - "ghi có"
+    - "ghi co"
+    - "credit"
+    - "credit amount"
+  amount:
+    - "số tiền giao dịch"
+    - "so tien giao dich"
+    - "số tiền"
+    - "so tien"
+    - "amount"
+  dc_indicator:
+    - "nợ/có"
+    - "no/co"
+    - "d/c"
+    - "dc"
+    - "loại gd"
+    - "loai gd"
+  balance:
+    - "số dư"
+    - "so du"
+    - "balance"
+    - "running balance"
+  memo:
+    - "nội dung chi tiết"
+    - "noi dung chi tiet"
+    - "nội dung"
+    - "noi dung"
+    - "diễn giải"
+    - "dien giai"
+    - "transactions in detail"
+    - "description"
+  counterparty_name:
+    - "đơn vị thụ hưởng"
+    - "don vi thu huong"
+    - "tên đối tác"
+    - "ten doi tac"
+    - "người nhận/chuyển"
+    - "counterparty"
+  counterparty_account:
+    - "tài khoản đối ứng"
+    - "tai khoan doi ung"
+    - "số tk đối ứng"
+    - "so tk doi ung"
+    - "counterparty account"
+  currency:
+    - "loại tiền"
+    - "loai tien"
+    - "currency"
+debit_indicators: ["dr", "debit", "d", "no", "ghi no", "chi", "-"]
+credit_indicators: ["cr", "credit", "c", "co", "ghi co", "thu", "+"]
+opening_balance_markers:
+  - "so du dau ky"
+  - "so du dau"
+  - "opening balance"
+  - "balance brought forward"
+footer_markers:
+  - "tong cong"
+  - "cong phat sinh"
+  - "tong phat sinh"
+  - "so du cuoi ky"
+  - "so du cuoi"
+  - "closing balance"
+  - "ending balance"
+  - "chu ky"
+  - "nguoi lap bieu"
+  - "total debit"
+  - "total"

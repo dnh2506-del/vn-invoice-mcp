@@ -10,7 +10,7 @@ from typing import Annotated
 import typer
 
 from vn_invoice_mcp.cli.exit_codes import EXIT_FINDINGS, EXIT_OK
-from vn_invoice_mcp.cli.guards import guarded
+from vn_invoice_mcp.cli.guards import guarded, has_real_bank_account_pii
 from vn_invoice_mcp.cli.messages import msg, validate_lang
 from vn_invoice_mcp.cli.output import emit_error, emit_json, emit_kv_table
 from vn_invoice_mcp.core.ids import validate_tax_id
@@ -176,10 +176,28 @@ def init_command(
     typer.echo(hint)
 
 
-def check_staged_paths(paths: Sequence[str]) -> list[str]:
-    """Scan staged file paths for sensitive data and real MST/CCCD (never echoing raw values)."""
-    violations: list[str] = []
+def _expand_staged_paths(paths: Sequence[str]) -> list[str]:
+    expanded: list[str] = []
     for raw in paths:
+        norm = raw.replace("\\", "/").lstrip("./")
+        path = Path(raw)
+        if any(norm.startswith(prefix) for prefix in _FORBIDDEN_DIRS):
+            expanded.append(raw)
+            continue
+        if path.is_dir():
+            for child in sorted(path.rglob("*")):
+                if "__pycache__" in child.parts or not child.is_file():
+                    continue
+                expanded.append(str(child))
+        else:
+            expanded.append(raw)
+    return expanded
+
+
+def check_staged_paths(paths: Sequence[str]) -> list[str]:
+    """Scan staged file paths for sensitive data and real MST/CCCD/STK (never echoing raw)."""
+    violations: list[str] = []
+    for raw in _expand_staged_paths(paths):
         norm = raw.replace("\\", "/").lstrip("./")
         path = Path(raw)
         name = path.name
@@ -216,6 +234,11 @@ def check_staged_paths(paths: Sequence[str]) -> list[str]:
                             f"{norm}: potential real 12-digit CCCD detected (use synthetic 990...)"
                         )
                         break
+            if has_real_bank_account_pii(content):
+                violations.append(
+                    f"{norm}: potential real bank account number detected "
+                    "(use synthetic '99...' or '0000...' prefix)"
+                )
     return violations
 
 

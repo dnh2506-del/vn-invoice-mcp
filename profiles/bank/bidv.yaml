@@ -1,0 +1,100 @@
+bank_code: BIDV
+bank_name: BIDV
+verification_status: PENDING_REAL_SAMPLE
+amount_model: hybrid
+header_scan_rows: 40
+min_header_matches: 3
+date_formats:
+  - "%d/%m/%Y"
+  - "%d-%m-%Y"
+  - "%Y-%m-%d"
+  - "%d/%m/%y"
+  - "%d/%m/%Y %H:%M:%S"
+day_first: true
+currency: VND
+bank_name_hints:
+  - bidv
+  - dau tu va phat trien
+column_aliases:
+  date:
+    - "ngày giao dịch"
+    - "ngay giao dich"
+    - "ngày hạch toán"
+    - "ngay hach toan"
+    - "ngày ct"
+    - "transaction date"
+  value_date:
+    - "ngày hiệu lực"
+    - "ngay hieu luc"
+    - "value date"
+  tx_ref:
+    - "số tham chiếu"
+    - "so tham chieu"
+    - "số chứng từ"
+    - "so chung tu"
+    - "ref no"
+    - "seq no"
+  debit:
+    - "phát sinh nợ"
+    - "phat sinh no"
+    - "nợ"
+    - "no"
+    - "ghi nợ"
+    - "debit"
+  credit:
+    - "phát sinh có"
+    - "phat sinh co"
+    - "có"
+    - "co"
+    - "ghi có"
+    - "credit"
+  amount:
+    - "số tiền"
+    - "so tien"
+    - "amount"
+  dc_indicator:
+    - "d/c"
+    - "dr/cr"
+    - "nợ/có"
+    - "no/co"
+  balance:
+    - "số dư"
+    - "so du"
+    - "balance"
+  memo:
+    - "mô tả giao dịch"
+    - "mo ta giao dich"
+    - "mô tả"
+    - "mo ta"
+    - "nội dung"
+    - "noi dung"
+    - "diễn giải"
+    - "description"
+  counterparty_name:
+    - "tên đối tác"
+    - "ten doi tac"
+    - "đơn vị hưởng"
+    - "don vi huong"
+    - "counterparty"
+  counterparty_account:
+    - "tài khoản đối ứng"
+    - "tai khoan doi ung"
+    - "số tk đối ứng"
+    - "so tk doi ung"
+    - "counterparty account"
+  currency:
+    - "loại tiền"
+    - "currency"
+debit_indicators: ["dr", "debit", "d", "no", "ghi no", "chi", "-"]
+credit_indicators: ["cr", "credit", "c", "co", "ghi co", "thu", "+"]
+opening_balance_markers:
+  - "so du dau ky"
+  - "opening balance"
+footer_markers:
+  - "tong cong"
+  - "cong phat sinh"
+  - "tong phat sinh"
+  - "so du cuoi ky"
+  - "closing balance"
+  - "chu ky"
+  - "total"

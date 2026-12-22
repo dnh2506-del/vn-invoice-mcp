@@ -1,0 +1,107 @@
+bank_code: MB
+bank_name: MB Bank
+verification_status: PENDING_REAL_SAMPLE
+amount_model: hybrid
+header_scan_rows: 40
+min_header_matches: 3
+date_formats:
+  - "%d/%m/%Y"
+  - "%d-%m-%Y"
+  - "%Y-%m-%d"
+  - "%d/%m/%y"
+  - "%d/%m/%Y %H:%M:%S"
+day_first: true
+currency: VND
+bank_name_hints:
+  - mb bank
+  - mbbank
+  - quan doi
+  - military commercial
+column_aliases:
+  date:
+    - "ngày giao dịch"
+    - "ngay giao dich"
+    - "ngày hạch toán"
+    - "ngay hach toan"
+    - "transaction date"
+    - "post date"
+  value_date:
+    - "ngày hiệu lực"
+    - "ngay hieu luc"
+    - "value date"
+  tx_ref:
+    - "số bút toán"
+    - "so but toan"
+    - "mã giao dịch"
+    - "ma giao dich"
+    - "mã tham chiếu"
+    - "ma tham chieu"
+    - "transaction id"
+  debit:
+    - "phát sinh nợ"
+    - "phat sinh no"
+    - "tiền ra"
+    - "tien ra"
+    - "ghi nợ"
+    - "ghi no"
+    - "debit"
+  credit:
+    - "phát sinh có"
+    - "phat sinh co"
+    - "tiền vào"
+    - "tien vao"
+    - "ghi có"
+    - "ghi co"
+    - "credit"
+  amount:
+    - "số tiền"
+    - "so tien"
+    - "số tiền giao dịch"
+    - "amount"
+  dc_indicator:
+    - "nợ/có"
+    - "no/co"
+    - "dr/cr"
+    - "d/c"
+    - "chiều giao dịch"
+  balance:
+    - "số dư"
+    - "so du"
+    - "số dư khả dụng"
+    - "balance"
+  memo:
+    - "nội dung"
+    - "noi dung"
+    - "nội dung thanh toán"
+    - "noi dung thanh toan"
+    - "diễn giải"
+    - "description"
+    - "remark"
+  counterparty_name:
+    - "tên đối tác"
+    - "ten doi tac"
+    - "đơn vị đối ứng"
+    - "don vi doi ung"
+    - "beneficiary name"
+  counterparty_account:
+    - "tài khoản đối ứng"
+    - "tai khoan doi ung"
+    - "tk đối ứng"
+    - "tk doi ung"
+    - "target account"
+  currency:
+    - "loại tiền"
+    - "currency"
+debit_indicators: ["dr", "debit", "d", "no", "ghi no", "chi", "-"]
+credit_indicators: ["cr", "credit", "c", "co", "ghi co", "thu", "+"]
+opening_balance_markers:
+  - "so du dau ky"
+  - "opening balance"
+footer_markers:
+  - "tong cong"
+  - "cong phat sinh"
+  - "tong phat sinh"
+  - "so du cuoi ky"
+  - "closing balance"
+  - "chu ky"
+  - "total"

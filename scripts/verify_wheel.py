@@ -20,6 +20,13 @@ REQUIRED_PROFILE_SUFFIXES: tuple[str, ...] = (
     "airline_statement.yaml",
     "invoice_request.yaml",
 )
+REQUIRED_BANK_PROFILE_SUFFIXES: tuple[str, ...] = (
+    "profiles/bank/vcb.yaml",
+    "profiles/bank/tcb.yaml",
+    "profiles/bank/mb.yaml",
+    "profiles/bank/acb.yaml",
+    "profiles/bank/bidv.yaml",
+)
 REQUIRED_ADDIN_SUFFIXES: tuple[str, ...] = (
     "VnInvRibbon.bas",
     "customUI14.xml",
@@ -45,6 +52,14 @@ def _check_required_profiles(paths: list[str], label: str) -> list[str]:
     return errors
 
 
+def _check_required_bank_profiles(paths: list[str], label: str) -> list[str]:
+    errors: list[str] = []
+    for suffix in REQUIRED_BANK_PROFILE_SUFFIXES:
+        if not any(item.endswith(suffix) for item in paths):
+            errors.append(f"{label}: missing required bank profile YAML ending with '{suffix}'")
+    return errors
+
+
 def _check_required_addin_assets(paths: list[str], label: str) -> list[str]:
     errors: list[str] = []
     for suffix in REQUIRED_ADDIN_SUFFIXES:
@@ -63,6 +78,7 @@ def inspect_wheel(whl_path: Path) -> list[str]:
         members = [_norm_archive_path(name) for name in zf.namelist()]
 
     errors.extend(_check_required_profiles(members, "wheel"))
+    errors.extend(_check_required_bank_profiles(members, "wheel"))
     errors.extend(_check_required_addin_assets(members, "wheel"))
 
     if not any(item == "py.typed" or item.endswith("/py.typed") for item in members):
@@ -93,6 +109,7 @@ def inspect_sdist(sdist_path: Path) -> list[str]:
                 rel_members.append(rel)
 
     errors.extend(_check_required_profiles(rel_members, "sdist"))
+    errors.extend(_check_required_bank_profiles(rel_members, "sdist"))
     errors.extend(_check_required_addin_assets(rel_members, "sdist"))
 
     for rel in rel_members:
@@ -349,6 +366,21 @@ def verify_installed_wheel(
             env=clean_env,
             timeout=timeout,
             label="packaged profiles check",
+        )
+        _run_checked(
+            [
+                str(venv_python),
+                "-c",
+                (
+                    "from vn_invoice_mcp.bank.profiles import load_all_builtin_bank_profiles; "
+                    "profs = load_all_builtin_bank_profiles(); "
+                    "assert set(profs.keys()) >= {'vcb', 'tcb', 'mb', 'acb', 'bidv'}"
+                ),
+            ],
+            cwd=outside_cwd,
+            env=clean_env,
+            timeout=timeout,
+            label="packaged bank profiles check",
         )
         _probe_mcp_initialize(
             vninv_exe,

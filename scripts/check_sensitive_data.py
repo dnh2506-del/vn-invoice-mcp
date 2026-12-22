@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import sys
+import unicodedata
 from pathlib import Path
 
 FORBIDDEN_EXTENSIONS = frozenset(
@@ -36,10 +37,39 @@ FORBIDDEN_DIR_PREFIXES = (
 
 FORBIDDEN_FILENAMES = frozenset({".env", "profile.json"})
 
-TEXT_SCAN_EXTENSIONS = frozenset({".xml", ".csv", ".json"})
+TEXT_SCAN_EXTENSIONS = frozenset({".xml", ".csv", ".json", ".yaml", ".yml", ".txt", ".sql"})
 
 MST_WEIGHTS = (31, 29, 23, 19, 17, 13, 7, 5, 3)
 MST_PATTERN = re.compile(r"(?<!\d)(\d{10})(?:-\d{3})?(?!\d)")
+
+# Context-gated bank account number (STK) PII rule — kept in exact parity with cli/guards.py.
+BANK_ACCOUNT_CONTEXT_RE = re.compile(
+    r"(?i)\b(?:stknhang|stk|so[\s_]+tai[\s_]+khoan|số[\s_]+tài[\s_]+khoản|"
+    r"account[\s_]+no|account[\s_]+number|bank[\s_]+account|iban)\b"
+    r"[ \t\"'`:=\\\-><\/#|,;]{1,8}"
+    r"(?:[A-Za-z]{2}\d{2}[ \t.\-]?)?"
+    r"(\d(?:[ \t.\-]?\d){7,18})(?!\d)"
+)
+_STK_SEP_RE = re.compile(r"[ \t.\-]+")
+
+
+def is_exempt_synthetic_bank_account(digits: str) -> bool:
+    """Return True if normalized bank account digits carry synthetic `99...` or `0000...` prefix."""
+    return digits.startswith("99") or digits.startswith("0000")
+
+
+def has_real_bank_account_pii(text: str) -> bool:
+    """Return True if `text` contains a context-gated non-synthetic 8-19 digit bank account."""
+    nfc = unicodedata.normalize("NFC", text)
+    for match in BANK_ACCOUNT_CONTEXT_RE.finditer(nfc):
+        digits = _STK_SEP_RE.sub("", match.group(1))
+        if (
+            8 <= len(digits) <= 19
+            and digits.isdigit()
+            and not is_exempt_synthetic_bank_account(digits)
+        ):
+            return True
+    return False
 
 
 def is_valid_real_enterprise_mst(candidate: str) -> bool:
@@ -73,6 +103,13 @@ def check_file(path_str: str) -> list[str]:
         violations.append(f"{normalized}: files under sensitive directory are not allowed")
         return violations
 
+    if path.is_dir():
+        for child in sorted(path.rglob("*")):
+            if "__pycache__" in child.parts or not child.is_file():
+                continue
+            violations.extend(check_file(str(child)))
+        return violations
+
     if normalized in ALLOWED_ASSET_PATHS:
         return violations
 
@@ -84,11 +121,11 @@ def check_file(path_str: str) -> list[str]:
         )
         return violations
 
-    if is_allowed_data_path and suffix in TEXT_SCAN_EXTENSIONS and path.is_file():
+    if suffix in TEXT_SCAN_EXTENSIONS and path.is_file():
         try:
             content = path.read_text(encoding="utf-8", errors="ignore")
         except OSError as exc:
-            violations.append(f"{normalized}: cannot read file for MST scan ({exc})")
+            violations.append(f"{normalized}: cannot read file for sensitive data scan ({exc})")
             return violations
 
         for match in MST_PATTERN.finditer(content):
@@ -99,6 +136,12 @@ def check_file(path_str: str) -> list[str]:
                     "(use synthetic '99...' prefix in fixtures/examples)"
                 )
                 break
+
+        if has_real_bank_account_pii(content):
+            violations.append(
+                f"{normalized}: potential real bank account number detected "
+                "(use synthetic '99...' or '0000...' prefix)"
+            )
 
     return violations
 

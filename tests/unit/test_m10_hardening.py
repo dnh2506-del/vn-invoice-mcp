@@ -21,6 +21,7 @@ from typing import Any
 import pytest
 
 import vn_invoice_mcp
+from vn_invoice_mcp.bank.profiles import BUILTIN_BANK_PROFILE_FILENAMES
 from vn_invoice_mcp.mcp_server.field_policy import load_standard_column_labels
 from vn_invoice_mcp.recon.profiles import (
     BUILTIN_PROFILE_FILENAMES,
@@ -128,6 +129,9 @@ def test_pyproject_version_and_packaging_metadata() -> None:
     for fname in BUILTIN_PROFILE_FILENAMES:
         assert f"profiles/{fname}" in force_include
         assert force_include[f"profiles/{fname}"] == f"vn_invoice_mcp/profiles/{fname}"
+    for bname in BUILTIN_BANK_PROFILE_FILENAMES:
+        assert f"profiles/bank/{bname}" in force_include
+        assert force_include[f"profiles/bank/{bname}"] == f"vn_invoice_mcp/profiles/bank/{bname}"
     assert force_include["addin/VnInvRibbon.bas"] == "vn_invoice_mcp/addin/VnInvRibbon.bas"
     assert force_include["addin/customUI14.xml"] == "vn_invoice_mcp/addin/customUI14.xml"
 
@@ -216,6 +220,8 @@ def test_verify_wheel_archive_inspection_rules(tmp_path: Path) -> None:
         zf.writestr("vn_invoice_mcp/descriptions.py", "")
         for fname in BUILTIN_PROFILE_FILENAMES:
             zf.writestr(f"vn_invoice_mcp/profiles/{fname}", "name: ok\n")
+        for bname in BUILTIN_BANK_PROFILE_FILENAMES:
+            zf.writestr(f"vn_invoice_mcp/profiles/bank/{bname}", "bank_code: ok\n")
         zf.writestr("vn_invoice_mcp/addin/VnInvRibbon.bas", "Option Explicit\r\n")
         zf.writestr("vn_invoice_mcp/addin/customUI14.xml", "<customUI/>")
     assert vw.inspect_wheel(good_whl) == []
@@ -228,6 +234,7 @@ def test_verify_wheel_archive_inspection_rules(tmp_path: Path) -> None:
         zf.writestr(".env", "")
     whl_errs = vw.inspect_wheel(bad_whl)
     assert any("monthly_sheet.yaml" in e for e in whl_errs)
+    assert any("profiles/bank/vcb.yaml" in e for e in whl_errs)
     assert any("VnInvRibbon.bas" in e for e in whl_errs)
     assert any("customUI14.xml" in e for e in whl_errs)
     assert any("py.typed" in e for e in whl_errs)
@@ -240,6 +247,7 @@ def test_verify_wheel_archive_inspection_rules(tmp_path: Path) -> None:
         for rel in (
             "pyproject.toml",
             *(f"profiles/{f}" for f in BUILTIN_PROFILE_FILENAMES),
+            *(f"profiles/bank/{b}" for b in BUILTIN_BANK_PROFILE_FILENAMES),
             "addin/VnInvRibbon.bas",
             "addin/customUI14.xml",
         ):
@@ -258,6 +266,7 @@ def test_verify_wheel_archive_inspection_rules(tmp_path: Path) -> None:
             tf.addfile(info, BytesIO(payload))
     sdist_errs: list[str] = vw.inspect_sdist(bad_sdist)
     assert any("airline_statement.yaml" in e for e in sdist_errs)
+    assert any("profiles/bank/vcb.yaml" in e for e in sdist_errs)
     assert any("VnInvRibbon.bas" in e for e in sdist_errs)
     assert any("customUI14.xml" in e for e in sdist_errs)
     assert any("dist/pkg.whl" in e for e in sdist_errs)

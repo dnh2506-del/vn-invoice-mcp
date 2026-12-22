@@ -96,6 +96,11 @@ exclude = [
 "profiles/example_invoice_request.yaml" = "vn_invoice_mcp/profiles/example_invoice_request.yaml"
 "profiles/example_monthly_sheet.yaml" = "vn_invoice_mcp/profiles/example_monthly_sheet.yaml"
 "profiles/example_standard_table.yaml" = "vn_invoice_mcp/profiles/example_standard_table.yaml"
+"profiles/bank/vcb.yaml" = "vn_invoice_mcp/profiles/bank/vcb.yaml"
+"profiles/bank/tcb.yaml" = "vn_invoice_mcp/profiles/bank/tcb.yaml"
+"profiles/bank/mb.yaml" = "vn_invoice_mcp/profiles/bank/mb.yaml"
+"profiles/bank/acb.yaml" = "vn_invoice_mcp/profiles/bank/acb.yaml"
+"profiles/bank/bidv.yaml" = "vn_invoice_mcp/profiles/bank/bidv.yaml"
 "addin/VnInvRibbon.bas" = "vn_invoice_mcp/addin/VnInvRibbon.bas"
 "addin/customUI14.xml" = "vn_invoice_mcp/addin/customUI14.xml"
 

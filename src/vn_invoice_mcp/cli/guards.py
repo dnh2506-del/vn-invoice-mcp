@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import functools
 import json
+import re
+import unicodedata
 from collections.abc import Callable
 from typing import ParamSpec, TypeVar
 
@@ -25,6 +27,36 @@ from vn_invoice_mcp.core.errors import ConfigurationError
 
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
+
+# Context-gated bank account number (STK) PII rule (8-19 digits beside bank keyword).
+# Supports spaces, dots, and hyphens between digit groups; exempts synthetic 99... and 0000...
+BANK_ACCOUNT_CONTEXT_RE = re.compile(
+    r"(?i)\b(?:stknhang|stk|so[\s_]+tai[\s_]+khoan|số[\s_]+tài[\s_]+khoản|"
+    r"account[\s_]+no|account[\s_]+number|bank[\s_]+account|iban)\b"
+    r"[ \t\"'`:=\\\-><\/#|,;]{1,8}"
+    r"(?:[A-Za-z]{2}\d{2}[ \t.\-]?)?"
+    r"(\d(?:[ \t.\-]?\d){7,18})(?!\d)"
+)
+_STK_SEP_RE = re.compile(r"[ \t.\-]+")
+
+
+def is_exempt_synthetic_bank_account(digits: str) -> bool:
+    """Return True if normalized bank account digits carry synthetic `99...` or `0000...` prefix."""
+    return digits.startswith("99") or digits.startswith("0000")
+
+
+def has_real_bank_account_pii(text: str) -> bool:
+    """Return True if `text` contains a context-gated non-synthetic 8-19 digit bank account."""
+    nfc = unicodedata.normalize("NFC", text)
+    for match in BANK_ACCOUNT_CONTEXT_RE.finditer(nfc):
+        digits = _STK_SEP_RE.sub("", match.group(1))
+        if (
+            8 <= len(digits) <= 19
+            and digits.isdigit()
+            and not is_exempt_synthetic_bank_account(digits)
+        ):
+            return True
+    return False
 
 
 def _extract_lang(kwargs: dict[str, object]) -> Lang:
@@ -71,4 +103,9 @@ def guarded(fn: Callable[_P, _R]) -> Callable[_P, _R]:
     return wrapper
 
 
-__all__ = ["guarded"]
+__all__ = [
+    "BANK_ACCOUNT_CONTEXT_RE",
+    "guarded",
+    "has_real_bank_account_pii",
+    "is_exempt_synthetic_bank_account",
+]
