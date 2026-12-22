@@ -3,9 +3,9 @@
 > Always read `AGENTS.md`, `docs/PROGRESS.md`, and `docs/DECISIONS.md` at the start of every session.
 
 ## Current Status
-- **Active Milestone:** `M10` completed (`DONE`); `v0.1.0` hardening, packaging, CI verification, and release docs complete.
-- **Last Completed Milestone:** `M10` (Commit 1 `897dcc5` + Commit 2 commit này; `904 passed, 3 skipped, 3 warnings`, `95.10%` total branch coverage, `fail_under = 94`, 100% checked `src/vn_invoice_mcp` files PASS `>= 90%`).
-- **Next Action:** Review release readiness and (when ready by owner) run CI on GitHub, tag `v0.1.0`, and plan post-M10 roadmap items (`M11`, `M12`, `sql-shadow-mcp`, `ZeroQuota-Judge`).
+- **Active Milestone:** `M11` completed (`DONE`); `v0.2.0` offline desktop UI, IPC protocol, Win32 DnD, Windows `.lnk` shortcuts, Excel Add-in source/OOXML/installer, E2E, and release docs complete.
+- **Last Completed Milestone:** `M11` (`e9c58e5`, `1d54a7d`, `f3a0305`, and commit này; `957 passed, 3 skipped, 3 warnings`, `95.20%` total branch coverage, `fail_under = 94`, 100% checked `src/vn_invoice_mcp` files PASS `>= 90%`).
+- **Next Action:** Review release readiness and (when ready by owner) run CI on GitHub, tag `v0.2.0`, and plan post-M11 roadmap items (`M12`, `sql-shadow-mcp`, `ZeroQuota-Judge`).
 
 ---
 
@@ -23,7 +23,8 @@
 | M7 | Privacy shadow: profiler, privacy guarantees, generators (`invoices`/`excel`/`sql`), `verify fidelity` & `verify leak` | `DONE` | 773 passed, 2 skipped; 13/13 `shadow/` >= 92.14%, 12/12 `recon/` >= 91.93%; exact `A001`–`A020` & M4–M6 E2E parity; canary caught; 2,000-row negative control green |
 | M8 | Full `vninv` CLI + `doctor` + `init` + Windows UTF-8 & file-lock UX | `DONE` | 798 passed, 2 skipped; 17/17 `cli/` >= 91.74%, 13/13 `shadow/` >= 92.36%, 12/12 `recon/` >= 91.93%; full closed-loop CLI E2E green |
 | M9 | Local stdio MCP server + path sandbox + redaction + `--shadow-only` + prompt-injection defense | `DONE` | Commits `98a38f7`, `fa741b4`, `aa13cdf`; 896 passed, 3 skipped (incl. 3 subprocess `stdio` E2E under `PYTHONUTF8=0`/`cp1252`); `95.19%` total branch coverage; 16/16 `mcp_server/` >= `92.23%`, 18/18 `cli/` >= `91.74%` (`mcp_cmd.py` 100.00%, `app.py` 100.00%) |
-| M10 | Hardening, packaging (`v0.1.0`), `scripts/verify_wheel.py`, CI verification, Python 3.11 AST & comment guards, cross-CWD E2E, release docs | `DONE` | Commit 1 `897dcc5` + Commit 2 (commit này); `904 passed, 3 skipped, 3 warnings`, `95.10%` total branch coverage (`fail_under = 94`), 100% checked files >= `90%` (`__main__.py` `100.00%`); 0 debt comments, 0 personal paths |
+| M10 | Hardening, packaging (`v0.1.0`), `scripts/verify_wheel.py`, CI verification, Python 3.11 AST & comment guards, cross-CWD E2E, release docs | `DONE` | Commit 1 `897dcc5` + Commit 2 `2b029ef` + CI fix `dc4836e`; `904 passed, 3 skipped, 3 warnings`, `95.10%` total branch coverage (`fail_under = 94`), 100% checked files >= `90%` (`__main__.py` `100.00%`); 0 debt comments, 0 personal paths |
+| M11 | Offline Tkinter desktop GUI, JSON IPC `--job-file`, Win32 native DnD, Windows Desktop/SendTo `.lnk`, Excel Add-in VBA/Ribbon/installer, CI `xvfb`, `v0.2.0` | `DONE` | Commits `e9c58e5`, `1d54a7d`, `f3a0305`, commit này; `957 passed, 3 skipped, 3 warnings`, `95.20%` total branch coverage (`fail_under = 94`), 100% checked files >= `90%`; `0` `float` (incl. `ui/`), `0` debt comments, `0` personal paths |
 
 ---
 
@@ -188,5 +189,13 @@ All mandatory gates executed in `.venv` (Python 3.15.2, Windows) passed:
 - `scripts/check_sensitive_data.py` & `vninv.exe _guard` -> both exit 0
 - Note: local offline sandbox blocked `pip install build hatchling` in an external temp venv (`NameResolutionError` resolving `pypi.org`); temp venv cleaned up with zero `dist/`/`build/` in repo. Full wheel build + `scripts/verify_wheel.py --dist-dir dist` is wired into GitHub Actions CI.
 
-### M10 Commit 2 (commit này — Release Docs, `CHANGELOG.md`, `MCP_SETUP.md`, `PROGRESS.md`, `DECISIONS.md` `D027`)
+### M10 Commit 2 (`2b029ef` — Release Docs, `CHANGELOG.md`, `MCP_SETUP.md`, `PROGRESS.md`, `DECISIONS.md` `D027`)
 - Finalized `README.md`, `CHANGELOG.md` (`v0.1.0`), `docs/MCP_SETUP.md` (personal paths replaced with placeholders), `docs/PROGRESS.md`, and `docs/DECISIONS.md` (`D027`).
+
+### M11 Turn 1 & Turn 2 (`v0.2.0` — Offline Desktop UI, IPC, Shortcuts, Excel Add-in & E2E)
+- Commit 1 `e9c58e5`: headless `UiController`, JSON IPC `job_protocol.py`, `cli/gui_cmd.py`, extended `test_no_float_ast.py` to `ui/`.
+- Commit 2 `1d54a7d`: `ui/win32_dnd.py` (64/32-bit `ctypes` + GC pinning), `ui/tk_app.py` (stdlib `ttk`, injectable `DialogProvider`, `after_id` cancel + `detach()`), Ubuntu CI `xvfb`.
+- Commit 3 `f3a0305`: `ui/desktop_shortcut.py` (`pythonw.exe` + `-EncodedCommand` Unicode env), `addin/VnInvRibbon.bas` (100% ASCII + CRLF via `.gitattributes` + `ChrW()` + JSON unescape), `addin/customUI14.xml`, `ui/excel_addin.py` (idempotent OOXML Ribbon injector preserving `xl/vbaProject.bin`, SHA-256, MotW removal), `cli/desktop_cmd.py`, `cli/excel_addin_cmd.py`, `pythonw.exe` `stdout/stderr=None` guard, wheel `force-include` + `verify_wheel.py` updates.
+- Commit 4 (commit này): `tests/e2e/test_m11_gui_e2e.py`, version bump `0.2.0` (incl. golden snapshot `tool_version`), `docs/EXCEL_ADDIN.md`, `README.md`, `README.en.md`, `CHANGELOG.md`, `docs/PROGRESS.md`, and `docs/DECISIONS.md` (`D028`).
+- Full test suite: `957 passed, 3 skipped, 3 warnings`, `95.20%` total branch coverage (`15343` stmts / `495` miss, `5666` branches / `494` brpart).
+- Note: local offline sandbox has `build` installed but `hatchling` is absent offline; zero `dist/`/`build/` left in repo. Full wheel build + `scripts/verify_wheel.py --dist-dir dist` remains wired into GitHub Actions CI.

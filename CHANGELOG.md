@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-22
+
+Completes Milestone M11: offline Tkinter desktop UI, headless IPC job protocol, Windows Desktop/SendTo `.lnk` shortcuts, Excel Add-in VBA/Ribbon source & installer, CI `xvfb` support, and cross-CWD E2E coverage (zero network ports, zero new dependencies, zero `float`).
+
+### Added
+- **Headless UI Core & JSON IPC (`ui/job_protocol.py`, `ui/controller.py`):** Strict allowlist `JobAction` (`audit`, `recon`, `apply_review`, `shadow`), 64 KB limit, symlink/reparse guards via `os.lstat` + `getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)`, deterministic BOM decoding (`utf-16` / `utf-8-sig`), atomic `job_result.json` write (never deleted on exit), `SafeFileOpener` extension allowlist (`.xlsx`/`.csv`/`.json`/`.md`), non-blocking `queue.Queue` worker controller, and AST zero-`float` guard expanded to `ui/`.
+- **Offline Tkinter Desktop UI & Win32 Drag-and-Drop (`ui/tk_app.py`, `ui/win32_dnd.py`, `vninv gui`):** Stdlib `ttk` Vietnamese UI with injectable `DialogProvider`, `after_id` cleanup and `detach()` on root `<Destroy>`, explicit 64-bit/32-bit `ctypes` `argtypes`/`restype` with GC hard-reference pinning for `WM_DROPFILES`, and Ubuntu CI `xvfb` integration.
+- **Windows Desktop/SendTo `.lnk` (`ui/desktop_shortcut.py`, `vninv desktop`):** Uses `pythonw.exe -m vn_invoice_mcp gui` (no CMD flash, console-less `stdout`/`stderr = None` safe) and static PowerShell `-EncodedCommand` reading Unicode `VNINV_*` env vars (zero `.cmd`/`.bat` in SendTo).
+- **Excel Add-in Source, OOXML Patcher & Installer (`addin/`, `ui/excel_addin.py`, `vninv excel-addin`):** Pure-ASCII CRLF `VnInvRibbon.bas` (`.gitattributes` `*.bas text eol=crlf`, `ChrW(...)` Vietnamese strings, `MessageBoxW`, full JSON unescape, `ADODB.Stream` UTF-8, `WScript.Shell.Run(..., 0, True)`, Ribbon + QAT macros), `customUI14.xml` packaged via wheel `force-include` and verified in `scripts/verify_wheel.py`, idempotent namespace-correct `inject_ribbon_custom_ui` preserving `xl/vbaProject.bin`, SHA-256 verification, and NTFS MotW removal.
+- **Docs & E2E:** Added `docs/EXCEL_ADDIN.md`, `tests/e2e/test_m11_gui_e2e.py`, updated `README.md`, `README.en.md`, `docs/PROGRESS.md`, `docs/DECISIONS.md` (`D028`), and bumped golden snapshots for `tool_version = "0.2.0"`.
+
 ## [0.1.0] - 2026-12-21
 
 First release candidate completing Milestones M0–M10 (local-first, offline-only, `Decimal`-only).
