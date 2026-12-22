@@ -39,9 +39,23 @@ jobs:
       - name: Type check with mypy --strict
         run: mypy --strict src
 
-      - name: Run pytest with socket blocking and coverage
+      - name: Install xvfb for headless Tkinter tests (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+          xvfb-run -a python -c "import tkinter; r = tkinter.Tk(); r.destroy(); print('XVFB_TK_OK')"
+
+      - name: Run pytest with socket blocking and coverage (Windows)
+        if: runner.os == 'Windows'
         run: |
           pytest --disable-socket --cov=vn_invoice_mcp --cov-branch --cov-report=term-missing --cov-report=json:.coverage.ci.json
+          python scripts/check_per_file_coverage.py .coverage.ci.json --prefix src/vn_invoice_mcp --exclude backends_optional.py --min-coverage 90
+
+      - name: Run pytest with socket blocking and coverage (Linux xvfb)
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a pytest --disable-socket --cov=vn_invoice_mcp --cov-branch --cov-report=term-missing --cov-report=json:.coverage.ci.json
           python scripts/check_per_file_coverage.py .coverage.ci.json --prefix src/vn_invoice_mcp --exclude backends_optional.py --min-coverage 90
 
       - name: Clean coverage artifacts

@@ -1,4 +1,4 @@
-"""`vninv gui` command supporting headless `--job-file` IPC (Commit 1) and desktop UI."""
+"""`vninv gui` command supporting headless `--job-file` IPC and offline Tkinter desktop UI."""
 
 from __future__ import annotations
 
@@ -7,10 +7,16 @@ from typing import Annotated
 
 import typer
 
-from vn_invoice_mcp.cli.exit_codes import EXIT_OK, EXIT_USAGE
+from vn_invoice_mcp.cli.exit_codes import EXIT_OK
 from vn_invoice_mcp.cli.guards import guarded
-from vn_invoice_mcp.cli.output import emit_error
 from vn_invoice_mcp.ui.controller import UiController
+
+
+def _launch_gui(paths: list[str]) -> int:
+    """Lazy-import `tk_app` so `--job-file` mode never imports `tkinter`."""
+    from vn_invoice_mcp.ui.tk_app import launch_desktop_app
+
+    return launch_desktop_app(initial_paths=paths)
 
 
 @guarded
@@ -41,9 +47,9 @@ def gui_command(
             raise typer.Exit(exit_code)
         return
 
-    del paths
-    emit_error("Chế độ giao diện desktop đang được hoàn thiện. Hãy dùng --job-file.")
-    raise typer.Exit(EXIT_USAGE)
+    exit_code = _launch_gui(list(paths or ()))
+    if exit_code != EXIT_OK:
+        raise typer.Exit(exit_code)
 
 
-__all__ = ["gui_command"]
+__all__ = ["_launch_gui", "gui_command"]

@@ -330,9 +330,5 @@ def test_run_job_file_and_cli_gui_job_file(tmp_path: Path) -> None:
     assert bad_payload["ok"] is False
     assert bad_payload["exit_code"] == EXIT_USAGE
 
-    # Commit 1 fallback when --job-file is omitted returns EXIT_USAGE cleanly.
-    res_no_job = runner.invoke(app, ["gui"])
-    assert res_no_job.exit_code == EXIT_USAGE
-
     # Confirm read_job_request succeeds on valid file without deleting it.
     assert read_job_request(job_file).shadow_seed == 99
