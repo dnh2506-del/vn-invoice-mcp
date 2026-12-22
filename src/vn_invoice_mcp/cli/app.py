@@ -11,6 +11,7 @@ from vn_invoice_mcp import __version__
 from vn_invoice_mcp.cli.audit_cmd import audit_command
 from vn_invoice_mcp.cli.doctor_cmd import doctor_command
 from vn_invoice_mcp.cli.exit_codes import EXIT_FINDINGS, EXIT_INTERRUPTED, EXIT_OK
+from vn_invoice_mcp.cli.gui_cmd import gui_command
 from vn_invoice_mcp.cli.init_cmd import guard_command, init_command
 from vn_invoice_mcp.cli.mcp_cmd import PlainMcpCommand, mcp_command
 from vn_invoice_mcp.cli.output import configure_windows_utf8, emit_json
@@ -78,6 +79,10 @@ app.command(
     context_settings={"color": False},
     help="Chạy MCP Server cục bộ qua stdio (offline, sandbox đường dẫn, redact strict mặc định).",
 )(mcp_command)
+app.command(
+    "gui",
+    help="Mở giao diện desktop offline (Tkinter) hoặc chạy tác vụ IPC qua --job-file.",
+)(gui_command)
 app.command(
     "doctor",
     help="Kiểm tra môi trường Python, thư viện, encoding console và quyền ghi thư mục tạm.",
