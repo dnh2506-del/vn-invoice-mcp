@@ -13,6 +13,7 @@ from vn_invoice_mcp.cli.desktop_cmd import desktop_app
 from vn_invoice_mcp.cli.doctor_cmd import doctor_command
 from vn_invoice_mcp.cli.excel_addin_cmd import excel_addin_app
 from vn_invoice_mcp.cli.exit_codes import EXIT_FINDINGS, EXIT_INTERRUPTED, EXIT_OK
+from vn_invoice_mcp.cli.export_accounting_cmd import export_accounting_command
 from vn_invoice_mcp.cli.gui_cmd import gui_command
 from vn_invoice_mcp.cli.init_cmd import guard_command, init_command
 from vn_invoice_mcp.cli.mcp_cmd import PlainMcpCommand, mcp_command
@@ -21,6 +22,7 @@ from vn_invoice_mcp.cli.parse_cmd import parse_command
 from vn_invoice_mcp.cli.profile_cmd import profile_app
 from vn_invoice_mcp.cli.recon_3way_cmd import recon_3way_command
 from vn_invoice_mcp.cli.recon_cmd import recon_app
+from vn_invoice_mcp.cli.recon_cnb_cmd import recon_cnb_command
 from vn_invoice_mcp.cli.shadow_cmd import shadow_app
 
 app = typer.Typer(
@@ -78,6 +80,14 @@ app.command(
     "recon-3way",
     help="Đối soát 3 chiều: Hóa đơn XML <-> Sổ công nợ <-> Sao kê ngân hàng.",
 )(recon_3way_command)
+app.command(
+    "recon-cnb",
+    help="Đối soát C&B 2 tầng: Bảng lương <-> C12-TS / D02-LT <-> Batch / Sao kê NH.",
+)(recon_cnb_command)
+app.command(
+    "export-accounting",
+    help="Kết xuất hóa đơn XML sang mẫu Import MISA/Fast hoặc Bảng kê GTGT đầu vào.",
+)(export_accounting_command)
 app.add_typer(profile_app, name="profile")
 app.add_typer(shadow_app, name="shadow")
 app.command(

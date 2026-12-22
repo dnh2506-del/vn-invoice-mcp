@@ -11,6 +11,7 @@ Key rules (NĐ 181/2025/NĐ-CP):
 
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from datetime import date
@@ -21,6 +22,7 @@ import openpyxl
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
+from pydantic import ValidationError
 
 from vn_invoice_mcp.bank.three_way import ThreeWayResult
 from vn_invoice_mcp.core.ids import normalize_tax_code
@@ -99,9 +101,57 @@ def _invoice_tax_group(inv: Invoice) -> str:
     return "KCT"
 
 
+def load_three_way_result_json(
+    path: str | Path,
+) -> tuple[ThreeWayResult | None, Finding | None]:
+    """Strictly load a ``ThreeWayResult`` JSON emitted by ``vninv recon-3way``.
+
+    Pops the optional ``created_at`` envelope key added by ``report_3way._write_json``
+    before validating with ``ThreeWayResult.model_validate``. Returns an
+    ``EXP007_INVALID_BANK_RECON_JSON`` finding on any read/schema error.
+    """
+    src = Path(path)
+    label = src.name
+    try:
+        raw_text = src.read_text(encoding="utf-8-sig")
+        payload = json.loads(raw_text)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return (
+            None,
+            build_exporter_finding(
+                "EXP007_INVALID_BANK_RECON_JSON",
+                evidence={"file": label},
+                source_ref=label,
+            ),
+        )
+    if not isinstance(payload, dict) or "matches" not in payload or "summary" not in payload:
+        return (
+            None,
+            build_exporter_finding(
+                "EXP007_INVALID_BANK_RECON_JSON",
+                evidence={"file": label},
+                source_ref=label,
+            ),
+        )
+    cleaned = dict(payload)
+    cleaned.pop("created_at", None)
+    try:
+        parsed = ThreeWayResult.model_validate(cleaned)
+    except ValidationError:
+        return (
+            None,
+            build_exporter_finding(
+                "EXP007_INVALID_BANK_RECON_JSON",
+                evidence={"file": label},
+                source_ref=label,
+            ),
+        )
+    return parsed, None
+
+
 def export_vat_schedule_xlsx(
     invoices: Sequence[Invoice],
-    out_path: str | Path,
+    out_path: str | Path | None = None,
     *,
     config: ExportConfig | None = None,
     three_way_result: ThreeWayResult | None = None,
@@ -321,8 +371,9 @@ def export_vat_schedule_xlsx(
     ct_tot.number_format = _MONEY_FMT
     _autosize(ws_sum, 4)
 
-    resolved = Path(out_path)
-    save_workbook_deterministic(wb, resolved)
+    resolved: Path | None = Path(out_path) if out_path is not None else None
+    if resolved is not None:
+        save_workbook_deterministic(wb, resolved)
 
     return ExportResult(
         out_path=resolved,
@@ -343,4 +394,4 @@ def export_vat_schedule_xlsx(
     )
 
 
-__all__ = ["export_vat_schedule_xlsx"]
+__all__ = ["export_vat_schedule_xlsx", "load_three_way_result_json"]

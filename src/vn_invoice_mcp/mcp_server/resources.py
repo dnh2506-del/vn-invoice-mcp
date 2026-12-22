@@ -59,6 +59,12 @@ def register_resources(server: MCPServer[Any], state: McpServerState) -> None:
             payload["audit_summary"] = record.summary
         elif record.kind == "recon":
             payload["summary"] = record.summary
+        elif record.kind == "three_way":
+            payload["three_way_summary"] = record.summary
+        elif record.kind == "cnb":
+            payload["cnb_summary"] = record.summary
+        elif record.kind == "export_accounting":
+            payload["export_summary"] = record.summary
         elif record.kind == "shadow":
             payload["shadow_summary"] = record.summary
         elif record.kind == "profile":

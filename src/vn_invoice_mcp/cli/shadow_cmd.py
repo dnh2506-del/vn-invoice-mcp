@@ -43,7 +43,15 @@ from vn_invoice_mcp.shadow.privacy import (
 from vn_invoice_mcp.shadow.profiler import profile_sources
 from vn_invoice_mcp.shadow.verify import verify_fidelity, verify_leak
 
-_SHADOW_KINDS: tuple[str, ...] = ("invoices", "excel", "sql", "recon-pair", "bank", "three-way")
+_SHADOW_KINDS: tuple[str, ...] = (
+    "invoices",
+    "excel",
+    "sql",
+    "recon-pair",
+    "bank",
+    "three-way",
+    "cnb",
+)
 
 shadow_app = typer.Typer(
     name="shadow",
@@ -241,6 +249,8 @@ def run_shadow_generate(
     clock_fn: ClockFn | None = None,
     bank: str = "vcb",
     bank_format: str = "xlsx",
+    period: str = "2026-08",
+    region: int = 1,
 ) -> tuple[Path, bool, bool | None, str]:
     """Core orchestration for `vninv shadow generate` with injectable `clock_fn`."""
     kind_norm = kind.strip().lower()
@@ -249,8 +259,10 @@ def run_shadow_generate(
     min_rows = 6 if kind_norm in ("recon-pair", "three-way") else 1
     if rows < min_rows:
         raise CliUsageError(msg("err_invalid_rows", lang, min_rows=min_rows, value=rows))
-    if kind_norm not in ("recon-pair", "bank", "three-way") and profile_path is None:
+    if kind_norm not in ("recon-pair", "bank", "three-way", "cnb") and profile_path is None:
         raise CliUsageError(msg("err_shadow_profile_required", lang, kind=kind_norm))
+    if kind_norm == "cnb" and region not in (1, 2, 3, 4):
+        raise CliUsageError(f"Giá trị --region không hợp lệ: {region}.")
 
     loaded_profile: ShadowProfile | None = None
     if profile_path is not None:
@@ -363,6 +375,19 @@ def run_shadow_generate(
                 real=real_ref,
             )
             manifest_sha = tw_res.manifest_sha256
+        elif kind_norm == "cnb":
+            from typing import Literal, cast
+
+            from vn_invoice_mcp.shadow.gen_cnb import generate_shadow_cnb_bundle
+
+            cnb_res = generate_shadow_cnb_bundle(
+                resolved_out,
+                period=period,
+                region=cast(Literal[1, 2, 3, 4], region),
+                seed=seed,
+                real=real_ref,
+            )
+            manifest_sha = cnb_res.manifest_sha256
         else:
             pair_res = generate_recon_pair(
                 resolved_out,
@@ -442,20 +467,24 @@ def run_shadow_generate(
 def shadow_generate_command(
     kind: Annotated[
         str,
-        typer.Argument(help="Loại dữ liệu cần sinh: invoices, excel, sql, recon-pair."),
-    ],
-    rows: Annotated[
-        int,
-        typer.Option("--rows", help="Số dòng/hóa đơn cần sinh (>= 1; recon-pair >= 6)."),
-    ],
-    seed: Annotated[
-        int,
-        typer.Option("--seed", help="Seed ngẫu nhiên xác định."),
+        typer.Argument(
+            help="Loại dữ liệu cần sinh: invoices, excel, sql, recon-pair, bank, three-way, cnb."
+        ),
     ],
     out: Annotated[
         Path,
         typer.Option("--out", "-o", help="Thư mục đầu ra cho dữ liệu shadow."),
     ],
+    rows: Annotated[
+        int,
+        typer.Option(
+            "--rows", help="Số dòng/hóa đơn cần sinh (mặc định 12; recon-pair/three-way >= 6)."
+        ),
+    ] = 12,
+    seed: Annotated[
+        int,
+        typer.Option("--seed", help="Seed ngẫu nhiên xác định."),
+    ] = 42,
     profile: Annotated[
         Path | None,
         typer.Option(
@@ -478,6 +507,14 @@ def shadow_generate_command(
         str,
         typer.Option("--bank-format", help="Định dạng sao kê: xlsx, csv, html_xls."),
     ] = "xlsx",
+    period: Annotated[
+        str,
+        typer.Option("--period", help="Kỳ lương/BHXH YYYY-MM cho kind=cnb (mặc định: 2026-08)."),
+    ] = "2026-08",
+    region: Annotated[
+        int,
+        typer.Option("--region", help="Vùng lương tối thiểu (1..4) cho kind=cnb."),
+    ] = 1,
     against_real: Annotated[
         list[str] | None,
         typer.Option(
@@ -524,6 +561,8 @@ def shadow_generate_command(
         verbose_unsafe=verbose_unsafe,
         bank=bank,
         bank_format=bank_format,
+        period=period,
+        region=region,
     )
 
 

@@ -312,7 +312,7 @@ def _collect_rows(
 
 def export_accounting_xlsx(
     invoices: Sequence[Invoice],
-    out_path: str | Path,
+    out_path: str | Path | None = None,
     *,
     config: ExportConfig | None = None,
 ) -> ExportResult:
@@ -320,100 +320,101 @@ def export_accounting_xlsx(
     cfg = config if config is not None else ExportConfig()
 
     rows, findings, tot_before, tot_tax, tot_pay = _collect_rows(invoices, cfg.granularity)
-    resolved = Path(out_path)
+    resolved: Path | None = Path(out_path) if out_path is not None else None
 
-    wb = openpyxl.Workbook()
-    ws_data = wb.active
-    assert ws_data is not None
+    if resolved is not None:
+        wb = openpyxl.Workbook()
+        ws_data = wb.active
+        assert ws_data is not None
 
-    if cfg.target == "misa":
-        ws_data.title = "MISA_Import"
-        headers = (
-            "Ngày hóa đơn",
-            "Mẫu số HĐ",
-            "Ký hiệu HĐ",
-            "Số hóa đơn",
-            "Mã số thuế NCC",
-            "Tên nhà cung cấp",
-            "Loại tiền",
-            "Tỷ giá",
-            "Mã hàng",
-            "Diễn giải / Tên hàng",
-            "ĐVT",
-            "Số lượng",
-            "Đơn giá",
-            "Thành tiền",
-            "Thuế suất GTGT",
-            "Tiền thuế GTGT",
-            "Tổng thanh toán",
-            "Ghi chú",
+        if cfg.target == "misa":
+            ws_data.title = "MISA_Import"
+            headers = (
+                "Ngày hóa đơn",
+                "Mẫu số HĐ",
+                "Ký hiệu HĐ",
+                "Số hóa đơn",
+                "Mã số thuế NCC",
+                "Tên nhà cung cấp",
+                "Loại tiền",
+                "Tỷ giá",
+                "Mã hàng",
+                "Diễn giải / Tên hàng",
+                "ĐVT",
+                "Số lượng",
+                "Đơn giá",
+                "Thành tiền",
+                "Thuế suất GTGT",
+                "Tiền thuế GTGT",
+                "Tổng thanh toán",
+                "Ghi chú",
+            )
+        else:
+            ws_data.title = "FAST_Import"
+            headers = (
+                "Ngay_ct",
+                "Mau_so",
+                "Ky_hieu",
+                "So_hd",
+                "Ma_so_thue",
+                "Ten_ncc",
+                "Ma_nt",
+                "Ty_gia",
+                "Ma_vt",
+                "Ten_vt_dien_giai",
+                "Dvt",
+                "So_luong",
+                "Gia",
+                "Tien",
+                "Ma_thue",
+                "Thue_gtgt",
+                "Tong_tt",
+                "Ghi_chu",
+            )
+
+        _style_header(ws_data, headers)
+        text_cols = (1, 2, 3, 4, 5, 7, 9, 15)
+        money_cols = (13, 14, 16, 17)
+        qty_cols = (8, 12)
+        keys = (
+            "date",
+            "template",
+            "series",
+            "number",
+            "mst",
+            "seller_name",
+            "currency",
+            "fx_rate",
+            "item_code",
+            "description",
+            "unit",
+            "quantity",
+            "unit_price",
+            "amount",
+            "tax_code",
+            "tax_amount",
+            "total_payable",
+            "note",
         )
-    else:
-        ws_data.title = "FAST_Import"
-        headers = (
-            "Ngay_ct",
-            "Mau_so",
-            "Ky_hieu",
-            "So_hd",
-            "Ma_so_thue",
-            "Ten_ncc",
-            "Ma_nt",
-            "Ty_gia",
-            "Ma_vt",
-            "Ten_vt_dien_giai",
-            "Dvt",
-            "So_luong",
-            "Gia",
-            "Tien",
-            "Ma_thue",
-            "Thue_gtgt",
-            "Tong_tt",
-            "Ghi_chu",
-        )
 
-    _style_header(ws_data, headers)
-    text_cols = (1, 2, 3, 4, 5, 7, 9, 15)
-    money_cols = (13, 14, 16, 17)
-    qty_cols = (8, 12)
-    keys = (
-        "date",
-        "template",
-        "series",
-        "number",
-        "mst",
-        "seller_name",
-        "currency",
-        "fx_rate",
-        "item_code",
-        "description",
-        "unit",
-        "quantity",
-        "unit_price",
-        "amount",
-        "tax_code",
-        "tax_amount",
-        "total_payable",
-        "note",
-    )
+        for r_idx, row_dict in enumerate(rows, start=2):
+            for c_idx, key in enumerate(keys, start=1):
+                raw_val = row_dict[key]
+                cell_val: object = _excel_num(raw_val) if isinstance(raw_val, Decimal) else raw_val
+                cell = ws_data.cell(row=r_idx, column=c_idx, value=cell_val)
+                if c_idx in text_cols:
+                    cell.number_format = "@"
+                elif c_idx in money_cols:
+                    cell.number_format = _MONEY_FMT
+                elif c_idx in qty_cols:
+                    cell.number_format = _QTY_FMT
 
-    for r_idx, row_dict in enumerate(rows, start=2):
-        for c_idx, key in enumerate(keys, start=1):
-            raw_val = row_dict[key]
-            cell_val: object = _excel_num(raw_val) if isinstance(raw_val, Decimal) else raw_val
-            cell = ws_data.cell(row=r_idx, column=c_idx, value=cell_val)
-            if c_idx in text_cols:
-                cell.number_format = "@"
-            elif c_idx in money_cols:
-                cell.number_format = _MONEY_FMT
-            elif c_idx in qty_cols:
-                cell.number_format = _QTY_FMT
+        ws_data.freeze_panes = "A2"
+        _autosize(ws_data, len(headers))
 
-    ws_data.freeze_panes = "A2"
-    _autosize(ws_data, len(headers))
-
-    ws_guide = wb.create_sheet("Huong_Dan_Import")
-    _write_guide_sheet(ws_guide, cfg.target, cfg, len(invoices), len(rows))
-    save_workbook_deterministic(wb, resolved)
+        ws_guide = wb.create_sheet("Huong_Dan_Import")
+        _write_guide_sheet(ws_guide, cfg.target, cfg, len(invoices), len(rows))
+        save_workbook_deterministic(wb, resolved)
 
     return ExportResult(
         out_path=resolved,
@@ -436,7 +437,7 @@ def export_accounting_xlsx(
 
 def export_misa_xlsx(
     invoices: Sequence[Invoice],
-    out_path: str | Path,
+    out_path: str | Path | None = None,
     *,
     granularity: Literal["line", "invoice"] = "line",
 ) -> ExportResult:
@@ -448,7 +449,7 @@ def export_misa_xlsx(
 
 def export_fast_xlsx(
     invoices: Sequence[Invoice],
-    out_path: str | Path,
+    out_path: str | Path | None = None,
     *,
     granularity: Literal["line", "invoice"] = "line",
 ) -> ExportResult:

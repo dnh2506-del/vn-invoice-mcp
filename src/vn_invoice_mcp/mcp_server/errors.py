@@ -220,6 +220,18 @@ REASON_CATALOG: dict[str, tuple[str, str]] = {
         "Argument value is out of range or malformed.",
         "Giá trị tham số không hợp lệ hoặc vượt giới hạn.",
     ),
+    "CNB001_UNSUPPORTED_PERIOD_CAP": (
+        "Default BHXH/BHTN caps are unavailable for periods before 2026-01; pass overrides.",
+        "Không có trần BHXH/BHTN mặc định cho kỳ trước 2026-01; hãy truyền override.",
+    ),
+    "EXP006_UNSUPPORTED_TARGET": (
+        "Unsupported accounting export target; expected misa, fast, or vat-schedule.",
+        "Hệ thống kế toán đích không hỗ trợ; chỉ nhận misa, fast hoặc vat-schedule.",
+    ),
+    "EXP007_INVALID_BANK_RECON_JSON": (
+        "Bank reconciliation JSON does not match ThreeWayResult schema from recon-3way.",
+        "File JSON đối soát ngân hàng không đúng định dạng ThreeWayResult từ recon-3way.",
+    ),
 }
 
 

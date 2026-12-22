@@ -16,7 +16,10 @@ from vn_invoice_mcp.exporters.models import (
     ExportResult,
     build_exporter_finding,
 )
-from vn_invoice_mcp.exporters.vat_schedule import export_vat_schedule_xlsx
+from vn_invoice_mcp.exporters.vat_schedule import (
+    export_vat_schedule_xlsx,
+    load_three_way_result_json,
+)
 
 __all__ = [
     "DEFAULT_NON_CASH_THRESHOLD_VND",
@@ -29,5 +32,6 @@ __all__ = [
     "export_fast_xlsx",
     "export_misa_xlsx",
     "export_vat_schedule_xlsx",
+    "load_three_way_result_json",
     "map_tax_rate_code",
 ]

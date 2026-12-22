@@ -202,6 +202,16 @@ def catalog_reason_for_code(code: str, *, lang: str = "vi") -> str:
     bank_spec = BANK_MESSAGES.get(code)
     if bank_spec is not None:
         return bank_spec.vi if lang == "vi" else bank_spec.en
+    from vn_invoice_mcp.cnb.models import CNB_MESSAGES
+
+    cnb_spec = CNB_MESSAGES.get(code)
+    if cnb_spec is not None:
+        return cnb_spec.vi if lang == "vi" else cnb_spec.en
+    from vn_invoice_mcp.exporters.models import EXPORTER_MESSAGES
+
+    exp_spec = EXPORTER_MESSAGES.get(code)
+    if exp_spec is not None:
+        return exp_spec.vi if lang == "vi" else exp_spec.en
     return f"Diagnostic code: {code}"
 
 

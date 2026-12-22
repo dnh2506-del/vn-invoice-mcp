@@ -27,6 +27,8 @@ BUILTIN_PROFILE_CHOICES: tuple[str, ...] = (
 )
 BUILTIN_BANK_PROFILE_CHOICES: tuple[str, ...] = ("auto", "vcb", "tcb", "mb", "acb", "bidv")
 FLOW_MODE_CHOICES: tuple[str, ...] = ("payable", "receivable", "auto")
+EXPORT_TARGET_CHOICES: tuple[str, ...] = ("misa", "fast", "vat-schedule", "vat_schedule")
+GRANULARITY_CHOICES: tuple[str, ...] = ("line", "invoice")
 _VALID_FAIL_ON: frozenset[str] = frozenset({"error", "warn", "never"})
 _ALLOWED_REQUEST_KEYS: frozenset[str] = frozenset(
     {
@@ -47,6 +49,7 @@ _ALLOWED_REQUEST_KEYS: frozenset[str] = frozenset(
         "report_xlsx",
         "state_file",
         "out_dir",
+        "out_path",
         "formats",
         "review_sheet",
         "deterministic",
@@ -55,6 +58,19 @@ _ALLOWED_REQUEST_KEYS: frozenset[str] = frozenset(
         "fail_on",
         "shadow_rows",
         "shadow_seed",
+        "payroll_path",
+        "period",
+        "c12_path",
+        "d02_path",
+        "batch_payroll_path",
+        "region",
+        "bhxh_cap_vnd",
+        "bhtn_cap_vnd",
+        "amount_tol_vnd",
+        "export_target",
+        "granularity",
+        "non_cash_threshold_vnd",
+        "bank_recon_json",
     }
 )
 
@@ -65,6 +81,8 @@ class JobAction(StrEnum):
     AUDIT = "audit"
     RECON = "recon"
     RECON_3WAY = "recon_3way"
+    RECON_CNB = "recon_cnb"
+    EXPORT_ACCOUNTING = "export_accounting"
     APPLY_REVIEW = "apply_review"
     SHADOW = "shadow"
 
@@ -99,6 +117,7 @@ class JobRequest:
     report_xlsx: str | None = None
     state_file: str | None = None
     out_dir: str | None = None
+    out_path: str | None = None
     formats: tuple[str, ...] = SUPPORTED_FORMATS
     review_sheet: bool = True
     deterministic: bool = False
@@ -107,6 +126,19 @@ class JobRequest:
     fail_on: str = "error"
     shadow_rows: int = 12
     shadow_seed: int = 42
+    payroll_path: str | None = None
+    period: str | None = None
+    c12_path: str | None = None
+    d02_path: str | None = None
+    batch_payroll_path: str | None = None
+    region: int = 1
+    bhxh_cap_vnd: str | None = None
+    bhtn_cap_vnd: str | None = None
+    amount_tol_vnd: str = "1000"
+    export_target: str | None = None
+    granularity: str = "line"
+    non_cash_threshold_vnd: str = "5000000"
+    bank_recon_json: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -298,7 +330,7 @@ def read_job_request(job_path: Path) -> JobRequest:
         raise JobProtocolError(
             EXIT_USAGE,
             "Hành động không hợp lệ. Chỉ chấp nhận: "
-            "audit, recon, recon_3way, apply_review, shadow.",
+            "audit, recon, recon_3way, recon_cnb, export_accounting, apply_review, shadow.",
         ) from exc
 
     profile_raw = parsed.get("profile_name", "auto")
@@ -359,6 +391,37 @@ def read_job_request(job_path: Path) -> JobRequest:
     if shadow_rows < 6:
         raise JobProtocolError(EXIT_USAGE, "Trường 'shadow_rows' phải >= 6.")
 
+    region = _require_int(parsed, "region", 1)
+    if region not in (1, 2, 3, 4):
+        raise JobProtocolError(EXIT_USAGE, "Trường 'region' chỉ nhận 1, 2, 3 hoặc 4.")
+
+    def _opt_money_str(key: str, default: str | None = None) -> str | None:
+        if key not in parsed or parsed[key] is None:
+            return default
+        raw_m = parsed[key]
+        if not isinstance(raw_m, (str, int)) or isinstance(raw_m, bool):
+            raise JobProtocolError(EXIT_USAGE, f"Trường '{key}' phải là chuỗi hoặc số nguyên.")
+        return str(raw_m).strip()
+
+    export_target_raw = _require_optional_str(parsed, "export_target")
+    export_target: str | None = None
+    if export_target_raw is not None:
+        norm_t = export_target_raw.lower()
+        if norm_t not in EXPORT_TARGET_CHOICES:
+            raise JobProtocolError(
+                EXIT_USAGE,
+                "Trường 'export_target' chỉ chấp nhận: misa, fast, vat-schedule.",
+            )
+        export_target = norm_t
+
+    gran_raw = parsed.get("granularity", "line")
+    if not isinstance(gran_raw, str) or gran_raw.strip().lower() not in GRANULARITY_CHOICES:
+        raise JobProtocolError(EXIT_USAGE, "Trường 'granularity' chỉ chấp nhận: line, invoice.")
+    granularity = gran_raw.strip().lower()
+
+    amount_tol_vnd = _opt_money_str("amount_tol_vnd", "1000") or "1000"
+    non_cash_threshold_vnd = _opt_money_str("non_cash_threshold_vnd", "5000000") or "5000000"
+
     return JobRequest(
         action=action,
         schema_version=schema_version,
@@ -377,6 +440,7 @@ def read_job_request(job_path: Path) -> JobRequest:
         report_xlsx=_require_optional_str(parsed, "report_xlsx"),
         state_file=_require_optional_str(parsed, "state_file"),
         out_dir=_require_optional_str(parsed, "out_dir"),
+        out_path=_require_optional_str(parsed, "out_path"),
         formats=_parse_formats(parsed),
         review_sheet=_require_bool(parsed, "review_sheet", True),
         deterministic=_require_bool(parsed, "deterministic", False),
@@ -385,6 +449,19 @@ def read_job_request(job_path: Path) -> JobRequest:
         fail_on=fail_on,
         shadow_rows=shadow_rows,
         shadow_seed=_require_int(parsed, "shadow_seed", 42),
+        payroll_path=_require_optional_str(parsed, "payroll_path"),
+        period=_require_optional_str(parsed, "period"),
+        c12_path=_require_optional_str(parsed, "c12_path"),
+        d02_path=_require_optional_str(parsed, "d02_path"),
+        batch_payroll_path=_require_optional_str(parsed, "batch_payroll_path"),
+        region=region,
+        bhxh_cap_vnd=_opt_money_str("bhxh_cap_vnd"),
+        bhtn_cap_vnd=_opt_money_str("bhtn_cap_vnd"),
+        amount_tol_vnd=amount_tol_vnd,
+        export_target=export_target,
+        granularity=granularity,
+        non_cash_threshold_vnd=non_cash_threshold_vnd,
+        bank_recon_json=_require_optional_str(parsed, "bank_recon_json"),
     )
 
 
@@ -446,7 +523,9 @@ __all__ = [
     "ALLOWED_OPEN_EXTENSIONS",
     "BUILTIN_BANK_PROFILE_CHOICES",
     "BUILTIN_PROFILE_CHOICES",
+    "EXPORT_TARGET_CHOICES",
     "FLOW_MODE_CHOICES",
+    "GRANULARITY_CHOICES",
     "JOB_SCHEMA_VERSION",
     "MAX_JOB_REQUEST_BYTES",
     "JobAction",

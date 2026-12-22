@@ -20,7 +20,9 @@ from vn_invoice_mcp.ui.controller import (
 from vn_invoice_mcp.ui.job_protocol import (
     BUILTIN_BANK_PROFILE_CHOICES,
     BUILTIN_PROFILE_CHOICES,
+    EXPORT_TARGET_CHOICES,
     FLOW_MODE_CHOICES,
+    GRANULARITY_CHOICES,
     JobAction,
     JobProtocolError,
     JobRequest,
@@ -122,6 +124,18 @@ class VnInvoiceTkApp:
         self.yellow_var = tk.StringVar(master=root, value="0")
         self.red_var = tk.StringVar(master=root, value="0")
         self.status_var = tk.StringVar(master=root, value="Sẵn sàng (offline, không mở cổng mạng).")
+        self.cnb_payroll_var = tk.StringVar(master=root, value="")
+        self.cnb_c12_var = tk.StringVar(master=root, value="")
+        self.cnb_d02_var = tk.StringVar(master=root, value="")
+        self.cnb_batch_var = tk.StringVar(master=root, value="")
+        self.cnb_bank_var = tk.StringVar(master=root, value="")
+        self.cnb_period_var = tk.StringVar(master=root, value="2026-08")
+        self.cnb_region_var = tk.StringVar(master=root, value="1")
+        self.export_target_var = tk.StringVar(master=root, value="misa")
+        self.export_granularity_var = tk.StringVar(master=root, value="line")
+        self.export_threshold_var = tk.StringVar(master=root, value="5000000")
+        self.export_bank_json_var = tk.StringVar(master=root, value="")
+        self.export_out_var = tk.StringVar(master=root, value="")
 
         self._root.title("vn-invoice-mcp - Kiểm tra & Đối soát Hóa đơn (Offline)")
         self._root.minsize(720, 480)
@@ -141,8 +155,18 @@ class VnInvoiceTkApp:
         main = ttk.Frame(self._root, padding=12)
         main.pack(fill="both", expand=True)
 
+        notebook = ttk.Notebook(main)
+        notebook.pack(fill="x")
+
+        tab_inv = ttk.Frame(notebook, padding=8)
+        tab_cnb = ttk.Frame(notebook, padding=8)
+        tab_exp = ttk.Frame(notebook, padding=8)
+        notebook.add(tab_inv, text="Hóa đơn & Công nợ")
+        notebook.add(tab_cnb, text="Đối soát C&B (BHXH)")
+        notebook.add(tab_exp, text="Xuất Kế toán (MISA/Fast/VAT)")
+
         form = ttk.LabelFrame(
-            main, text="Đầu vào (chọn file, dán đường dẫn hoặc kéo-thả)", padding=10
+            tab_inv, text="Đầu vào (chọn file, dán đường dẫn hoặc kéo-thả)", padding=10
         )
         form.pack(fill="x")
         form.columnconfigure(1, weight=1)
@@ -205,7 +229,7 @@ class VnInvoiceTkApp:
             variable=self.review_sheet_var,
         ).pack(side="left", padx=8)
 
-        actions = ttk.Frame(main, padding=(0, 10))
+        actions = ttk.Frame(tab_inv, padding=(0, 8))
         actions.pack(fill="x")
         ttk.Button(actions, text="Kiểm tra hóa đơn (Audit)", command=self.run_audit).pack(
             side="left", padx=4
@@ -223,6 +247,97 @@ class VnInvoiceTkApp:
             side="left", padx=4
         )
         ttk.Button(actions, text="Mở báo cáo", command=self.open_last_report).pack(
+            side="right", padx=4
+        )
+
+        # Tab 2: C&B / BHXH reconciliation
+        cnb_form = ttk.LabelFrame(
+            tab_cnb, text="Đầu vào C&B / BHXH (Lương - C12 - D02 - NH)", padding=8
+        )
+        cnb_form.pack(fill="x")
+        cnb_form.columnconfigure(1, weight=1)
+        cnb_rows = (
+            ("Bảng lương (.xlsx/.csv):", self.cnb_payroll_var, self.browse_cnb_payroll),
+            ("C12-TS (tùy chọn):", self.cnb_c12_var, self.browse_cnb_c12),
+            ("D02-LT (tùy chọn):", self.cnb_d02_var, self.browse_cnb_d02),
+            ("Chi lương lô (tùy chọn):", self.cnb_batch_var, self.browse_cnb_batch),
+            ("Sao kê NH (tùy chọn):", self.cnb_bank_var, self.browse_cnb_bank),
+            ("Thư mục xuất báo cáo:", self.out_var, self.browse_out_dir),
+        )
+        for r_idx, (label, var, cmd) in enumerate(cnb_rows):
+            ttk.Label(cnb_form, text=label).grid(row=r_idx, column=0, sticky="w", pady=2)
+            ttk.Entry(cnb_form, textvariable=var).grid(
+                row=r_idx, column=1, sticky="ew", padx=6, pady=2
+            )
+            ttk.Button(cnb_form, text="Browse...", command=cmd).grid(row=r_idx, column=2, pady=2)
+        cnb_opts = ttk.Frame(tab_cnb, padding=(0, 6))
+        cnb_opts.pack(fill="x")
+        ttk.Label(cnb_opts, text="Kỳ (YYYY-MM):").pack(side="left")
+        ttk.Entry(cnb_opts, textvariable=self.cnb_period_var, width=10).pack(side="left", padx=6)
+        ttk.Label(cnb_opts, text="Vùng (1-4):").pack(side="left", padx=(8, 0))
+        ttk.Combobox(
+            cnb_opts,
+            textvariable=self.cnb_region_var,
+            values=("1", "2", "3", "4"),
+            state="readonly",
+            width=4,
+        ).pack(side="left", padx=6)
+        ttk.Button(cnb_opts, text="Chạy đối soát C&B (BHXH)", command=self.run_recon_cnb).pack(
+            side="right", padx=4
+        )
+
+        # Tab 3: Accounting Exporters (MISA / Fast / VAT schedule)
+        exp_form = ttk.LabelFrame(
+            tab_exp, text="Xuất dữ liệu Kế toán (MISA / Fast / Bảng kê GTGT)", padding=8
+        )
+        exp_form.pack(fill="x")
+        exp_form.columnconfigure(1, weight=1)
+        ttk.Label(exp_form, text="Thư mục / file XML:").grid(row=0, column=0, sticky="w", pady=2)
+        ttk.Entry(exp_form, textvariable=self.xml_var).grid(
+            row=0, column=1, sticky="ew", padx=6, pady=2
+        )
+        ttk.Button(exp_form, text="Browse...", command=self.browse_xml).grid(
+            row=0, column=2, pady=2
+        )
+        ttk.Label(exp_form, text="JSON 3-Way (tùy chọn):").grid(row=1, column=0, sticky="w", pady=2)
+        ttk.Entry(exp_form, textvariable=self.export_bank_json_var).grid(
+            row=1, column=1, sticky="ew", padx=6, pady=2
+        )
+        ttk.Button(exp_form, text="Browse...", command=self.browse_export_bank_json).grid(
+            row=1, column=2, pady=2
+        )
+        ttk.Label(exp_form, text="File/thư mục xuất (.xlsx):").grid(
+            row=2, column=0, sticky="w", pady=2
+        )
+        ttk.Entry(exp_form, textvariable=self.export_out_var).grid(
+            row=2, column=1, sticky="ew", padx=6, pady=2
+        )
+        ttk.Button(exp_form, text="Browse...", command=self.browse_export_out).grid(
+            row=2, column=2, pady=2
+        )
+        exp_opts = ttk.Frame(tab_exp, padding=(0, 6))
+        exp_opts.pack(fill="x")
+        ttk.Label(exp_opts, text="Đích:").pack(side="left")
+        ttk.Combobox(
+            exp_opts,
+            textvariable=self.export_target_var,
+            values=EXPORT_TARGET_CHOICES[:3],
+            state="readonly",
+            width=14,
+        ).pack(side="left", padx=6)
+        ttk.Label(exp_opts, text="Mức chi tiết:").pack(side="left", padx=(8, 0))
+        ttk.Combobox(
+            exp_opts,
+            textvariable=self.export_granularity_var,
+            values=GRANULARITY_CHOICES,
+            state="readonly",
+            width=8,
+        ).pack(side="left", padx=6)
+        ttk.Label(exp_opts, text="Ngưỡng TTKDTM (VND):").pack(side="left", padx=(8, 0))
+        ttk.Entry(exp_opts, textvariable=self.export_threshold_var, width=12).pack(
+            side="left", padx=6
+        )
+        ttk.Button(exp_opts, text="Xuất bảng kế toán", command=self.run_export_accounting).pack(
             side="right", padx=4
         )
 
@@ -330,6 +445,49 @@ class VnInvoiceTkApp:
         if chosen:
             self.out_var.set(chosen)
 
+    def _browse_sheet_into(self, title: str, var: tk.StringVar) -> None:
+        chosen = self._dialogs.ask_open_file(
+            title,
+            [("Bảng tính", "*.xlsx *.xlsm *.xls *.csv"), ("Tất cả file", "*.*")],
+        )
+        if chosen:
+            var.set(chosen)
+
+    def browse_cnb_payroll(self) -> None:
+        """Select C&B payroll sheet."""
+        self._browse_sheet_into("Chọn file bảng lương", self.cnb_payroll_var)
+
+    def browse_cnb_c12(self) -> None:
+        """Select C12-TS summary sheet."""
+        self._browse_sheet_into("Chọn file C12-TS", self.cnb_c12_var)
+
+    def browse_cnb_d02(self) -> None:
+        """Select D02-LT roster sheet."""
+        self._browse_sheet_into("Chọn file D02-LT", self.cnb_d02_var)
+
+    def browse_cnb_batch(self) -> None:
+        """Select batch payroll transfer instruction."""
+        self._browse_sheet_into("Chọn file chi lương lô", self.cnb_batch_var)
+
+    def browse_cnb_bank(self) -> None:
+        """Select bank statement for C&B reconciliation."""
+        self._browse_sheet_into("Chọn file sao kê ngân hàng", self.cnb_bank_var)
+
+    def browse_export_bank_json(self) -> None:
+        """Select optional recon-3way JSON for input VAT schedule export."""
+        chosen = self._dialogs.ask_open_file(
+            "Chọn file JSON kết quả recon-3way",
+            [("JSON", "*.json"), ("Tất cả file", "*.*")],
+        )
+        if chosen:
+            self.export_bank_json_var.set(chosen)
+
+    def browse_export_out(self) -> None:
+        """Select output directory for accounting exporter."""
+        chosen = self._dialogs.ask_directory("Chọn thư mục xuất file Excel kế toán")
+        if chosen:
+            self.export_out_var.set(chosen)
+
     def _submit_request(self, request: JobRequest) -> None:
         if not self._controller.submit(request):
             self._dialogs.show_error(
@@ -435,6 +593,54 @@ class VnInvoiceTkApp:
                 out_dir=out_text,
                 shadow_rows=12,
                 shadow_seed=42,
+            )
+        )
+
+    def run_recon_cnb(self) -> None:
+        """Submit a 2-tier C&B / BHXH reconciliation job."""
+        payroll_text = self.cnb_payroll_var.get().strip()
+        period_text = self.cnb_period_var.get().strip()
+        if not payroll_text or not period_text:
+            self._dialogs.show_error(
+                "Thiếu dữ liệu",
+                "Vui lòng chọn file bảng lương và nhập kỳ lương YYYY-MM.",
+            )
+            return
+        region_raw = self.cnb_region_var.get().strip() or "1"
+        region_val = int(region_raw) if region_raw in {"1", "2", "3", "4"} else 1
+        self._submit_request(
+            JobRequest(
+                action=JobAction.RECON_CNB,
+                payroll_path=payroll_text,
+                period=period_text,
+                c12_path=self.cnb_c12_var.get().strip() or None,
+                d02_path=self.cnb_d02_var.get().strip() or None,
+                batch_payroll_path=self.cnb_batch_var.get().strip() or None,
+                bank_path=self.cnb_bank_var.get().strip() or None,
+                region=region_val,
+                out_dir=self.out_var.get().strip() or None,
+            )
+        )
+
+    def run_export_accounting(self) -> None:
+        """Submit an accounting exporter job (MISA / Fast / VAT schedule)."""
+        xml_text = self.xml_var.get().strip()
+        if not xml_text:
+            self._dialogs.show_error(
+                "Thiếu dữ liệu",
+                "Vui lòng chọn thư mục hoặc file XML đầu vào.",
+            )
+            return
+        out_text = self.export_out_var.get().strip() or self.out_var.get().strip() or None
+        self._submit_request(
+            JobRequest(
+                action=JobAction.EXPORT_ACCOUNTING,
+                xml_paths=(xml_text,),
+                export_target=self.export_target_var.get().strip() or "misa",
+                granularity=self.export_granularity_var.get().strip() or "line",
+                non_cash_threshold_vnd=self.export_threshold_var.get().strip() or "5000000",
+                bank_recon_json=self.export_bank_json_var.get().strip() or None,
+                out_path=out_text,
             )
         )
 

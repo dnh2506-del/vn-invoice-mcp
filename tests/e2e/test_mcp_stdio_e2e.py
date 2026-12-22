@@ -24,6 +24,8 @@ EXPECTED_TOOLS: frozenset[str] = frozenset(
         "audit_invoice_math",
         "reconcile_excel_xml",
         "reconcile_three_way",
+        "reconcile_cnb_payroll",
+        "export_accounting_sheet",
         "generate_shadow_data",
         "explain_difference",
         "profile_excel",
@@ -32,7 +34,13 @@ EXPECTED_TOOLS: frozenset[str] = frozenset(
     }
 )
 WRITABLE_TOOLS: frozenset[str] = frozenset(
-    {"reconcile_excel_xml", "reconcile_three_way", "generate_shadow_data"}
+    {
+        "reconcile_excel_xml",
+        "reconcile_three_way",
+        "reconcile_cnb_payroll",
+        "export_accounting_sheet",
+        "generate_shadow_data",
+    }
 )
 EXPECTED_PROMPTS: frozenset[str] = frozenset(
     {

@@ -1,6 +1,6 @@
 """Frozen Pydantic v2 models and local diagnostics for accounting exporters (MISA/Fast/VAT).
 
-Diagnostic codes ``EXP001``–``EXP006`` live strictly here so ``core/errors.py::MESSAGE_REGISTRY``
+Diagnostic codes ``EXP001``–``EXP007`` live strictly here so ``core/errors.py::MESSAGE_REGISTRY``
 stays unchanged. Default non-cash threshold is ``Decimal("5000000")`` per NĐ 181/2025/NĐ-CP.
 """
 
@@ -72,6 +72,18 @@ EXPORTER_MESSAGES: dict[str, ExporterDiagnosticSpec] = {
         vi="Hệ thống kế toán đích không được hỗ trợ; chỉ nhận 'misa' hoặc 'fast'.",
         en="Unsupported accounting export target; expected 'misa' or 'fast'.",
     ),
+    "EXP007_INVALID_BANK_RECON_JSON": ExporterDiagnosticSpec(
+        code="EXP007_INVALID_BANK_RECON_JSON",
+        default_severity=Severity.ERROR,
+        vi=(
+            "File JSON đối soát ngân hàng không đúng định dạng ThreeWayResult "
+            "do lệnh recon-3way xuất ra."
+        ),
+        en=(
+            "Bank reconciliation JSON file does not match the ThreeWayResult schema "
+            "produced by recon-3way."
+        ),
+    ),
 }
 
 
@@ -110,7 +122,7 @@ class ExportResult(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    out_path: Path
+    out_path: Path | None = None
     target: Literal["misa", "fast", "vat_schedule"]
     granularity: Literal["line", "invoice"] = "line"
     verification_status: str = "PENDING_REAL_SAMPLE"

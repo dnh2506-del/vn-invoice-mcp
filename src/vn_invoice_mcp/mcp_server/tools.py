@@ -1,4 +1,4 @@
-"""MCP tool definitions and service-layer orchestration (9 tools: 6 read-only, 3 writable)."""
+"""MCP tool definitions and service-layer orchestration (11 tools: 6 read-only, 5 writable)."""
 
 from __future__ import annotations
 
@@ -39,6 +39,7 @@ from vn_invoice_mcp.mcp_server.manifest_guard import (
     check_xml_bytes_synthetic_ids,
     read_verified_bytes,
     run_with_two_pass_hash,
+    verify_shadow_manifest,
     verify_sources_policy,
 )
 from vn_invoice_mcp.mcp_server.run_store import RunStore
@@ -51,6 +52,7 @@ from vn_invoice_mcp.mcp_server.sandbox import (
     make_staging_dir,
     resolve_read_path,
     resolve_write_dir,
+    resolve_write_path,
 )
 from vn_invoice_mcp.models.finding import Finding
 from vn_invoice_mcp.models.invoice import Invoice
@@ -1174,6 +1176,10 @@ def register_tools(server: MCPServer[Any], state: McpServerState) -> None:
                 payload["summary"] = record.summary
             elif record.kind == "three_way":
                 payload["three_way_summary"] = record.summary
+            elif record.kind == "cnb":
+                payload["cnb_summary"] = record.summary
+            elif record.kind == "export_accounting":
+                payload["export_summary"] = record.summary
             elif record.kind == "shadow":
                 payload["shadow_summary"] = record.summary
             elif record.kind == "profile":
@@ -1353,3 +1359,394 @@ def register_tools(server: MCPServer[Any], state: McpServerState) -> None:
             )
 
         return await _invoke_tool(state, "reconcile_three_way", _sync)
+
+    @server.tool(
+        name="reconcile_cnb_payroll",
+        description=(
+            "Reconcile 2-tier C&B / BHXH payroll (payroll <-> C12-TS / D02-LT <-> batch / bank). "
+            "Enforces --shadow-only on ALL inputs, --read-only when out_dir is supplied, and "
+            "drops all employee PII and free-text details in strict and partial modes."
+        ),
+        annotations=_WRITABLE_ANNOTATIONS,
+    )
+    async def reconcile_cnb_payroll(
+        payroll: str,
+        period: str,
+        c12: str | None = None,
+        d02: str | None = None,
+        bank: str | None = None,
+        batch_payroll: str | None = None,
+        region: int = 1,
+        bhxh_cap_vnd: str | None = None,
+        bhtn_cap_vnd: str | None = None,
+        amount_tol_vnd: str = "1000",
+        out_dir: str | None = None,
+        formats: str = "xlsx,csv,json,md",
+        page: int = 1,
+        page_size: int | None = None,
+    ) -> CallToolResult:
+        def _sync(
+            deadline: Deadline, tracker: TempDirTracker
+        ) -> tuple[
+            dict[str, Any],
+            str,
+            bool,
+            str | None,
+            int,
+            int | None,
+            Sequence[str] | None,
+            Callable[[], None] | None,
+        ]:
+            from typing import Literal, cast
+
+            from vn_invoice_mcp.bank.loader import load_bank_statement
+            from vn_invoice_mcp.cnb.engine import reconcile_cnb
+            from vn_invoice_mcp.cnb.loader import (
+                load_batch_payroll,
+                load_c12_summary,
+                load_d02_roster,
+                load_payroll_sheet,
+            )
+            from vn_invoice_mcp.cnb.models import CnBConfig
+            from vn_invoice_mcp.cnb.report_cnb import (
+                CNB_OUTPUT_FILENAMES,
+                SUPPORTED_CNB_FORMATS,
+                write_cnb_reports,
+            )
+
+            eff_page = _require_page(page)
+            eff_page_size = _require_positive_int_opt(page_size)
+            if region not in (1, 2, 3, 4):
+                raise McpToolError(McpErrorCode.E_BAD_ARGUMENT, reason_code="invalid_argument")
+
+            def _opt_dec(raw: str | None) -> Decimal | None:
+                if raw is None:
+                    return None
+                try:
+                    d = Decimal(str(raw).strip())
+                except InvalidOperation as exc:
+                    raise McpToolError(
+                        McpErrorCode.E_BAD_ARGUMENT, reason_code="invalid_argument"
+                    ) from exc
+                if not d.is_finite() or d < Decimal("0"):
+                    raise McpToolError(McpErrorCode.E_BAD_ARGUMENT, reason_code="invalid_argument")
+                return d
+
+            tol_dec = _opt_dec(amount_tol_vnd)
+            if tol_dec is None:
+                raise McpToolError(McpErrorCode.E_BAD_ARGUMENT, reason_code="invalid_argument")
+            bhxh_dec = _opt_dec(bhxh_cap_vnd)
+            bhtn_dec = _opt_dec(bhtn_cap_vnd)
+
+            fmt_items: list[str] = []
+            for part in formats.split(","):
+                norm_f = part.strip().lower()
+                if not norm_f:
+                    continue
+                if norm_f not in SUPPORTED_CNB_FORMATS:
+                    raise McpToolError(McpErrorCode.E_BAD_ARGUMENT, reason_code="invalid_argument")
+                if norm_f not in fmt_items:
+                    fmt_items.append(norm_f)
+            if not fmt_items:
+                raise McpToolError(McpErrorCode.E_BAD_ARGUMENT, reason_code="invalid_argument")
+
+            try:
+                cfg = CnBConfig(
+                    period=period,
+                    region=cast(Literal[1, 2, 3, 4], region),
+                    bhxh_cap_vnd=bhxh_dec,
+                    bhtn_cap_vnd=bhtn_dec,
+                    amount_tol_vnd=tol_dec,
+                )
+            except ValidationError as exc:
+                raise McpToolError(
+                    McpErrorCode.E_BAD_ARGUMENT, reason_code="invalid_argument"
+                ) from exc
+
+            _, _, cap_findings = cfg.resolve_caps()
+            if cap_findings:
+                raise McpToolError(
+                    McpErrorCode.E_BAD_ARGUMENT, reason_code="CNB001_UNSUPPORTED_PERIOD_CAP"
+                )
+
+            out_target: Path | None = None
+            if out_dir is not None:
+                out_target, _ = resolve_write_dir(out_dir, state.config)
+
+            raw_inputs: list[str] = [payroll]
+            idx_map: dict[str, int] = {"payroll": 0}
+            for key, raw_p in (
+                ("c12", c12),
+                ("d02", d02),
+                ("bank", bank),
+                ("batch_payroll", batch_payroll),
+            ):
+                if raw_p is not None:
+                    idx_map[key] = len(raw_inputs)
+                    raw_inputs.append(raw_p)
+
+            verified = verify_sources_policy(raw_inputs, state.config)
+            payroll_res = load_payroll_sheet(verified.paths[idx_map["payroll"]])
+            c12_res = load_c12_summary(verified.paths[idx_map["c12"]]) if "c12" in idx_map else None
+            d02_res = load_d02_roster(verified.paths[idx_map["d02"]]) if "d02" in idx_map else None
+            batch_res = (
+                load_batch_payroll(verified.paths[idx_map["batch_payroll"]])
+                if "batch_payroll" in idx_map
+                else None
+            )
+            bank_stmt = (
+                load_bank_statement(verified.paths[idx_map["bank"]]) if "bank" in idx_map else None
+            )
+            deadline.check()
+
+            cnb_res = reconcile_cnb(
+                payroll_res.payroll_rows,
+                config=cfg,
+                c12_summary=c12_res.c12_summary if c12_res is not None else None,
+                d02_rows=d02_res.d02_rows if d02_res is not None else (),
+                batch_rows=batch_res.batch_rows if batch_res is not None else (),
+                bank_statement=bank_stmt,
+            )
+
+            report_path_str: str | None = None
+            if out_target is not None:
+                staging = make_staging_dir(out_target)
+                tracker.register(staging)
+                written = write_cnb_reports(cnb_res, staging, formats=fmt_items)
+                deadline.check()
+                commit_staging_dir(staging, out_target)
+                tracker.mark_committed(staging)
+                first_fmt = "xlsx" if "xlsx" in written else fmt_items[0]
+                report_path_str = str(out_target / CNB_OUTPUT_FILENAMES[first_fmt])
+
+            summary_dict = cnb_res.summary.model_dump(mode="python")
+            t1_dicts = [x.model_dump(mode="python") for x in cnb_res.tier1_checks]
+            t2_dicts = [x.model_dump(mode="python") for x in cnb_res.tier2_insurance]
+            pay_dicts = [x.model_dump(mode="python") for x in cnb_res.payroll_payments]
+            finding_dicts = [f.model_dump(mode="python") for f in cnb_res.findings]
+
+            record = state.run_store.put(
+                kind="cnb",
+                summary=summary_dict,
+                items=t2_dicts,
+                report_path=report_path_str,
+                extra={
+                    "findings": tuple(finding_dicts),
+                    "allow_unredacted": verified.allow_unredacted,
+                },
+            )
+            payload: dict[str, Any] = {
+                "run_id": record.run_id,
+                "items_complete": record.items_complete,
+                "total_items": len(t2_dicts),
+                "summary": summary_dict,
+                "tier1_checks": t1_dicts,
+                "tier2_insurance": t2_dicts,
+                "payroll_payments": pay_dicts,
+                "report_path": report_path_str,
+                "findings": finding_dicts,
+                "input_hash": cnb_res.input_hash,
+            }
+            return (
+                payload,
+                "CnBRunResult",
+                verified.allow_unredacted,
+                "tier2_insurance",
+                eff_page,
+                eff_page_size,
+                None,
+                None,
+            )
+
+        return await _invoke_tool(state, "reconcile_cnb_payroll", _sync)
+
+    @server.tool(
+        name="export_accounting_sheet",
+        description=(
+            "Export XML e-invoices into MISA/Fast import workbook or advisory input VAT schedule. "
+            "Enforces --shadow-only (including bank_recon_json) and --read-only when out is set."
+        ),
+        annotations=_WRITABLE_ANNOTATIONS,
+    )
+    async def export_accounting_sheet(
+        xml_dir: str,
+        target: str,
+        granularity: str = "line",
+        non_cash_threshold_vnd: str = "5000000",
+        bank_recon_json: str | None = None,
+        out: str | None = None,
+    ) -> CallToolResult:
+        def _sync(
+            deadline: Deadline, tracker: TempDirTracker
+        ) -> tuple[
+            dict[str, Any],
+            str,
+            bool,
+            str | None,
+            int,
+            int | None,
+            Sequence[str] | None,
+            Callable[[], None] | None,
+        ]:
+            from typing import Literal, cast
+
+            from vn_invoice_mcp.exporters.misa_fast import export_accounting_xlsx
+            from vn_invoice_mcp.exporters.models import ExportConfig
+            from vn_invoice_mcp.exporters.vat_schedule import (
+                export_vat_schedule_xlsx,
+                load_three_way_result_json,
+            )
+
+            norm_target = target.strip().lower().replace("-", "_")
+            if norm_target not in ("misa", "fast", "vat_schedule"):
+                raise McpToolError(
+                    McpErrorCode.E_BAD_ARGUMENT, reason_code="EXP006_UNSUPPORTED_TARGET"
+                )
+            norm_gran = granularity.strip().lower()
+            if norm_gran not in ("line", "invoice"):
+                raise McpToolError(McpErrorCode.E_BAD_ARGUMENT, reason_code="invalid_argument")
+            try:
+                thresh_dec = Decimal(str(non_cash_threshold_vnd).strip())
+            except InvalidOperation as exc:
+                raise McpToolError(
+                    McpErrorCode.E_BAD_ARGUMENT, reason_code="invalid_argument"
+                ) from exc
+            if not thresh_dec.is_finite() or thresh_dec < Decimal("0"):
+                raise McpToolError(McpErrorCode.E_BAD_ARGUMENT, reason_code="invalid_argument")
+
+            out_target: Path | None = None
+            out_is_xlsx_file = False
+            if out is not None:
+                if out.strip().lower().endswith(".xlsx"):
+                    out_target, _ = resolve_write_path(
+                        out, state.config, allowed_extensions=frozenset({".xlsx"})
+                    )
+                    out_is_xlsx_file = True
+                else:
+                    out_target, _ = resolve_write_dir(out, state.config)
+
+            verified = verify_sources_policy([xml_dir], state.config)
+            three_way_obj = None
+            if bank_recon_json is not None:
+                resolved_bank_json, bank_root = resolve_read_path(
+                    bank_recon_json,
+                    state.config,
+                    allow_dir=False,
+                    extra_extensions=frozenset({".json"}),
+                )
+                needs_manifest = state.config.shadow_only or (
+                    state.config.redact_mode == "off" and not state.config.allow_data_leaves_machine
+                )
+                if needs_manifest:
+                    err_code = (
+                        McpErrorCode.E_SHADOW_ONLY
+                        if state.config.shadow_only
+                        else McpErrorCode.E_REDACT_DENIED
+                    )
+                    verify_shadow_manifest(
+                        resolved_bank_json,
+                        bank_root,
+                        max_file_bytes=state.config.max_file_bytes,
+                        error_code=err_code,
+                    )
+                three_way_obj, json_err = load_three_way_result_json(resolved_bank_json)
+                if json_err is not None:
+                    raise McpToolError(
+                        McpErrorCode.E_INPUT_UNREADABLE,
+                        reason_code="EXP007_INVALID_BANK_RECON_JSON",
+                    )
+
+            invoices, load_findings, _, _, _, _ = _parse_single_source_path(
+                verified.paths[0], verified, state.config, deadline
+            )
+            deadline.check()
+
+            cfg_target = cast(
+                Literal["misa", "fast"], norm_target if norm_target != "vat_schedule" else "misa"
+            )
+            cfg = ExportConfig(
+                target=cfg_target,
+                granularity=cast(Literal["line", "invoice"], norm_gran),
+                non_cash_threshold_vnd=thresh_dec,
+            )
+            default_fname = (
+                "vat_schedule.xlsx"
+                if norm_target == "vat_schedule"
+                else f"{norm_target}_import.xlsx"
+            )
+            out_path_str: str | None = None
+            if out_target is not None:
+                staging = make_staging_dir(out_target)
+                tracker.register(staging)
+                staged_xlsx = staging / (out_target.name if out_is_xlsx_file else default_fname)
+                if norm_target == "vat_schedule":
+                    exp_res = export_vat_schedule_xlsx(
+                        invoices,
+                        staged_xlsx,
+                        config=cfg,
+                        three_way_result=three_way_obj,
+                    )
+                else:
+                    exp_res = export_accounting_xlsx(invoices, staged_xlsx, config=cfg)
+                deadline.check()
+                if out_is_xlsx_file:
+                    os.rename(staged_xlsx, out_target)
+                    staging.rmdir()
+                    tracker.mark_committed(staging)
+                    out_path_str = str(out_target)
+                else:
+                    commit_staging_dir(staging, out_target)
+                    tracker.mark_committed(staging)
+                    out_path_str = str(out_target / default_fname)
+            else:
+                if norm_target == "vat_schedule":
+                    exp_res = export_vat_schedule_xlsx(
+                        invoices,
+                        None,
+                        config=cfg,
+                        three_way_result=three_way_obj,
+                    )
+                else:
+                    exp_res = export_accounting_xlsx(invoices, None, config=cfg)
+
+            all_findings = [
+                *[f.model_dump(mode="python") for f in load_findings],
+                *[f.model_dump(mode="python") for f in exp_res.findings],
+            ]
+            summary_payload: dict[str, Any] = {
+                "target": exp_res.target,
+                "granularity": exp_res.granularity,
+                "verification_status": exp_res.verification_status,
+                "non_cash_threshold_vnd": thresh_dec,
+                "invoice_count": exp_res.invoice_count,
+                "row_count": exp_res.row_count,
+                "flagged_non_cash_count": exp_res.flagged_non_cash_count,
+                "total_before_tax_vnd": exp_res.total_before_tax_vnd,
+                "total_tax_vnd": exp_res.total_tax_vnd,
+                "total_payable_vnd": exp_res.total_payable_vnd,
+                "out_path": out_path_str,
+                "findings": all_findings,
+            }
+            record = state.run_store.put(
+                kind="export_accounting",
+                summary=summary_payload,
+                items=[],
+                report_path=out_path_str,
+                extra={
+                    "findings": tuple(all_findings),
+                    "allow_unredacted": verified.allow_unredacted,
+                },
+            )
+            payload = {"run_id": record.run_id, **summary_payload}
+            return (
+                payload,
+                "ExportAccountingResult",
+                verified.allow_unredacted,
+                None,
+                1,
+                None,
+                None,
+                None,
+            )
+
+        return await _invoke_tool(state, "export_accounting_sheet", _sync)

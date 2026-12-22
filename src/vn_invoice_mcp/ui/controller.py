@@ -277,6 +277,10 @@ class UiController:
                 request.action == JobAction.RECON and request.bank_path
             ):
                 return self._run_recon_3way(request)
+            if request.action == JobAction.RECON_CNB:
+                return self._run_recon_cnb(request)
+            if request.action == JobAction.EXPORT_ACCOUNTING:
+                return self._run_export_accounting(request)
             if request.action == JobAction.RECON:
                 return self._run_recon(request)
             if request.action == JobAction.APPLY_REVIEW:
@@ -775,6 +779,221 @@ class UiController:
                 str(pair.xml_dir),
                 str(pair.ground_truth_path),
             ),
+            message_vi=msg_vi,
+        )
+
+    def _run_recon_cnb(self, request: JobRequest) -> JobResult:
+        from decimal import InvalidOperation
+        from typing import Literal, cast
+
+        from vn_invoice_mcp.bank.loader import load_bank_statement
+        from vn_invoice_mcp.cnb.engine import reconcile_cnb
+        from vn_invoice_mcp.cnb.loader import (
+            load_batch_payroll,
+            load_c12_summary,
+            load_d02_roster,
+            load_payroll_sheet,
+        )
+        from vn_invoice_mcp.cnb.models import CnBConfig
+        from vn_invoice_mcp.cnb.report_cnb import CNB_OUTPUT_FILENAMES, write_cnb_reports
+
+        if not request.payroll_path or not request.period:
+            raise JobProtocolError(
+                EXIT_USAGE,
+                "Vui lòng chọn file bảng lương và nhập kỳ YYYY-MM.",
+            )
+        payroll_p = Path(request.payroll_path)
+        if not payroll_p.is_file():
+            raise JobProtocolError(
+                EXIT_INPUT_ERROR,
+                "Không tìm thấy file bảng lương đầu vào.",
+            )
+
+        def _parse_opt_dec(raw: str | None, field: str) -> Decimal | None:
+            if raw is None:
+                return None
+            try:
+                val = Decimal(raw.strip())
+            except InvalidOperation as exc:
+                raise JobProtocolError(EXIT_USAGE, f"Giá trị '{field}' không hợp lệ.") from exc
+            if not val.is_finite() or val < Decimal("0"):
+                raise JobProtocolError(EXIT_USAGE, f"Giá trị '{field}' phải >= 0.")
+            return val
+
+        tol_dec = _parse_opt_dec(request.amount_tol_vnd, "amount_tol_vnd") or Decimal("0")
+        bhxh_dec = _parse_opt_dec(request.bhxh_cap_vnd, "bhxh_cap_vnd")
+        bhtn_dec = _parse_opt_dec(request.bhtn_cap_vnd, "bhtn_cap_vnd")
+        try:
+            cfg = CnBConfig(
+                period=request.period,
+                region=cast(Literal[1, 2, 3, 4], request.region),
+                bhxh_cap_vnd=bhxh_dec,
+                bhtn_cap_vnd=bhtn_dec,
+                amount_tol_vnd=tol_dec,
+            )
+        except Exception as exc:
+            raise JobProtocolError(
+                EXIT_USAGE, f"Kỳ '{request.period}' không đúng định dạng YYYY-MM."
+            ) from exc
+        _, _, cap_findings = cfg.resolve_caps()
+        if cap_findings:
+            raise JobProtocolError(
+                EXIT_INPUT_ERROR,
+                f"{cap_findings[0].code}: kỳ '{cfg.period}' cần nhập override trần BHXH/BHTN.",
+            )
+
+        payroll_res = load_payroll_sheet(payroll_p)
+        c12_res = load_c12_summary(request.c12_path) if request.c12_path else None
+        d02_res = load_d02_roster(request.d02_path) if request.d02_path else None
+        batch_res = (
+            load_batch_payroll(request.batch_payroll_path) if request.batch_payroll_path else None
+        )
+        bank_stmt = load_bank_statement(request.bank_path) if request.bank_path else None
+
+        result = reconcile_cnb(
+            payroll_res.payroll_rows,
+            config=cfg,
+            c12_summary=c12_res.c12_summary if c12_res is not None else None,
+            d02_rows=d02_res.d02_rows if d02_res is not None else (),
+            batch_rows=batch_res.batch_rows if batch_res is not None else (),
+            bank_statement=bank_stmt,
+        )
+
+        written: dict[str, Path] = {}
+        if request.out_dir:
+            now_dt = self._clock_fn()
+            expected = [CNB_OUTPUT_FILENAMES[fmt] for fmt in request.formats]
+            resolved_out = resolve_out_dir(
+                Path(request.out_dir),
+                expected_files=expected,
+                overwrite=request.overwrite,
+                clock_fn=lambda: now_dt,
+            )
+            written = write_cnb_reports(
+                result,
+                resolved_out,
+                formats=request.formats,
+                created_at=_format_created_at(now_dt, deterministic=request.deterministic),
+            )
+
+        s = result.summary
+        msg_vi = (
+            f"Hoàn tất đối soát C&B kỳ {s.period}: Xanh={s.green_count}, "
+            f"Vàng={s.yellow_count}, Đỏ={s.red_count}."
+        )
+        return JobResult(
+            ok=True,
+            exit_code=EXIT_OK,
+            action=JobAction.RECON_CNB.value,
+            summary={
+                "period": s.period,
+                "region": s.region,
+                "disbursement_mode": s.disbursement_mode,
+                "payroll_count": s.payroll_count,
+                "green_count": s.green_count,
+                "yellow_count": s.yellow_count,
+                "red_count": s.red_count,
+                "total_due_vnd": _dec_str(s.total_due_vnd),
+                "total_net_pay_vnd": _dec_str(s.total_net_pay_vnd),
+            },
+            output_paths=_ordered_output_paths(written),
+            message_vi=msg_vi,
+        )
+
+    def _run_export_accounting(self, request: JobRequest) -> JobResult:
+        from decimal import InvalidOperation
+        from typing import Literal, cast
+
+        from vn_invoice_mcp.exporters.misa_fast import export_accounting_xlsx
+        from vn_invoice_mcp.exporters.models import ExportConfig
+        from vn_invoice_mcp.exporters.vat_schedule import (
+            export_vat_schedule_xlsx,
+            load_three_way_result_json,
+        )
+
+        if not request.xml_paths:
+            raise JobProtocolError(EXIT_USAGE, "Vui lòng chọn thư mục hoặc file XML đầu vào.")
+        raw_target = (request.export_target or "misa").strip().lower().replace("-", "_")
+        if raw_target not in ("misa", "fast", "vat_schedule"):
+            raise JobProtocolError(
+                EXIT_USAGE, f"EXP006_UNSUPPORTED_TARGET: '{request.export_target}'."
+            )
+        try:
+            thresh_dec = Decimal(request.non_cash_threshold_vnd.strip())
+        except InvalidOperation as exc:
+            raise JobProtocolError(
+                EXIT_USAGE, "Ngưỡng non_cash_threshold_vnd không hợp lệ."
+            ) from exc
+        if not thresh_dec.is_finite() or thresh_dec < Decimal("0"):
+            raise JobProtocolError(EXIT_USAGE, "Ngưỡng non_cash_threshold_vnd phải >= 0.")
+
+        three_way_obj = None
+        if request.bank_recon_json:
+            three_way_obj, json_err = load_three_way_result_json(request.bank_recon_json)
+            if json_err is not None:
+                raise JobProtocolError(EXIT_INPUT_ERROR, f"{json_err.code}: {json_err.message_vi}")
+
+        loaded = load_invoices(list(request.xml_paths))
+        out_target_str = request.out_path or request.out_dir
+        out_xlsx: Path | None = None
+        if out_target_str:
+            candidate = Path(out_target_str)
+            default_name = (
+                "vat_schedule.xlsx" if raw_target == "vat_schedule" else f"{raw_target}_import.xlsx"
+            )
+            if candidate.suffix.lower() == ".xlsx":
+                if candidate.exists() and not request.overwrite:
+                    raise JobProtocolError(
+                        EXIT_INPUT_ERROR, "File xuất đã tồn tại. Bật overwrite để ghi đè."
+                    )
+                candidate.parent.mkdir(parents=True, exist_ok=True)
+                out_xlsx = candidate
+            else:
+                now_dt = self._clock_fn()
+                resolved_dir = resolve_out_dir(
+                    candidate,
+                    expected_files=[default_name],
+                    overwrite=request.overwrite,
+                    clock_fn=lambda: now_dt,
+                )
+                out_xlsx = resolved_dir / default_name
+
+        cfg_target = cast(
+            Literal["misa", "fast"], raw_target if raw_target != "vat_schedule" else "misa"
+        )
+        cfg = ExportConfig(
+            target=cfg_target,
+            granularity=cast(Literal["line", "invoice"], request.granularity),
+            non_cash_threshold_vnd=thresh_dec,
+        )
+        if raw_target == "vat_schedule":
+            exp_res = export_vat_schedule_xlsx(
+                loaded.invoices,
+                out_xlsx,
+                config=cfg,
+                three_way_result=three_way_obj,
+            )
+        else:
+            exp_res = export_accounting_xlsx(loaded.invoices, out_xlsx, config=cfg)
+
+        out_paths = (str(exp_res.out_path),) if exp_res.out_path is not None else ()
+        msg_vi = (
+            f"Hoàn tất kết xuất '{raw_target}': {exp_res.invoice_count} HĐ, "
+            f"{exp_res.row_count} dòng, cảnh báo TTKDTM={exp_res.flagged_non_cash_count}."
+        )
+        return JobResult(
+            ok=True,
+            exit_code=EXIT_OK,
+            action=JobAction.EXPORT_ACCOUNTING.value,
+            summary={
+                "target": exp_res.target,
+                "granularity": exp_res.granularity,
+                "invoice_count": exp_res.invoice_count,
+                "row_count": exp_res.row_count,
+                "flagged_non_cash_count": exp_res.flagged_non_cash_count,
+                "total_payable_vnd": _dec_str(exp_res.total_payable_vnd),
+            },
+            output_paths=out_paths,
             message_vi=msg_vi,
         )
 

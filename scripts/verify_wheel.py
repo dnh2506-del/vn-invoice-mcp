@@ -360,6 +360,20 @@ def verify_installed_wheel(
             label="vninv recon-3way --help",
         )
         _run_checked(
+            [str(vninv_exe), "recon-cnb", "--help"],
+            cwd=outside_cwd,
+            env=clean_env,
+            timeout=timeout,
+            label="vninv recon-cnb --help",
+        )
+        _run_checked(
+            [str(vninv_exe), "export-accounting", "--help"],
+            cwd=outside_cwd,
+            env=clean_env,
+            timeout=timeout,
+            label="vninv export-accounting --help",
+        )
+        _run_checked(
             [
                 str(venv_python),
                 "-c",
