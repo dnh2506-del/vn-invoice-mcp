@@ -300,6 +300,23 @@ def _build_scenario_rows(
     )
     counts["unmatched_expense"] += 1
 
+    # Scenario (f): Opposite-flow interest credit (must NOT become RED)
+    ref_int = _format_ref(bank_code, rng, seq + 1)
+    rows.append(
+        _SynthTxRow(
+            tx_date=last_date + timedelta(days=1),
+            tx_ref=ref_int,
+            direction="CREDIT",
+            amount=Decimal("25000"),
+            memo=f"LAI TIEN GUI CUOI THANG {ref_int}",
+            counterparty_name=bank_code.upper(),
+            counterparty_account=generate_synthetic_bank_account(rng),
+            scenario="opposite_flow_interest",
+            invoice_nos=(),
+        )
+    )
+    counts["opposite_flow_interest"] = 1
+
     rows.sort(key=lambda r: (r.tx_date, r.tx_ref))
     return rows, counts
 
@@ -615,9 +632,118 @@ def generate_shadow_bank_statement(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class ThreeWayShadowResult:
+    """Output summary returned by ``generate_three_way_shadow_bundle``."""
+
+    out_dir: Path
+    xml_dir: Path
+    excel_path: Path
+    bank_statement_path: Path
+    manifest_path: Path
+    manifest_sha256: str
+    bank_code: str
+    output_format: BankOutputFormat
+    invoice_count: int
+    bank_tx_count: int
+    leak_checked: bool
+    leak_passed: bool | None
+
+
+def generate_three_way_shadow_bundle(
+    out_dir: Path,
+    *,
+    bank: str = "vcb",
+    output_format: BankOutputFormat = "xlsx",
+    rows: int = 12,
+    seed: int = 42,
+    reference_date: date = DEFAULT_REFERENCE_DATE,
+    real: RealReference | None = None,
+) -> ThreeWayShadowResult:
+    """Generate synchronized XML + accounting.xlsx + bank statement under one shadow manifest."""
+    from vn_invoice_mcp.einvoice.loader import load_invoices
+    from vn_invoice_mcp.shadow.gen_excel import generate_recon_pair
+
+    pair = generate_recon_pair(
+        out_dir,
+        rows=max(6, rows),
+        seed=seed,
+        reference_date=reference_date,
+        real=real,
+    )
+    loaded = load_invoices([pair.xml_dir])
+    shadow_invs: list[ShadowInvoiceRef] = []
+    for inv in sorted(
+        loaded.invoices,
+        key=lambda x: (x.issue_date or reference_date, x.number or ""),
+    ):
+        if inv.issue_date is None or inv.total_payable is None or inv.number is None:
+            continue
+        shadow_invs.append(
+            ShadowInvoiceRef(
+                invoice_no=inv.number,
+                series=inv.series or "",
+                issue_date=inv.issue_date,
+                seller_mst=inv.seller.tax_code or "",
+                seller_name=inv.seller.name or "",
+                amount_vnd=inv.total_payable,
+            )
+        )
+    # Leave last invoice unpaid so YELLOW TW_UNPAID is also exercised.
+    paid_subset = shadow_invs[:-1] if len(shadow_invs) >= 6 else shadow_invs
+    bank_res = generate_shadow_bank_statement(
+        out_dir,
+        bank=bank,
+        output_format=output_format,
+        seed=seed + 100,
+        invoices=paid_subset,
+        reference_date=reference_date,
+        real=real,
+    )
+    profile_sha = sha256_file(out_dir / "profile.json")
+    _, manifest_sha = write_shadow_manifest(
+        out_dir,
+        seed=seed,
+        profile_sha256=profile_sha,
+        row_counts={
+            "xml": len(shadow_invs),
+            "accounting.xlsx": max(6, rows),
+            bank_res.statement_path.name: bank_res.transaction_count,
+        },
+    )
+    leak_checked = False
+    leak_passed: bool | None = None
+    if real is not None:
+        leak_checked = True
+        report = verify_leak(out_dir, real)
+        xls_clean = (
+            _check_raw_xls_canary(bank_res.statement_path, real)
+            if output_format == "html_xls"
+            else True
+        )
+        leak_passed = report.passed and xls_clean
+
+    return ThreeWayShadowResult(
+        out_dir=out_dir,
+        xml_dir=pair.xml_dir,
+        excel_path=pair.excel_path,
+        bank_statement_path=bank_res.statement_path,
+        manifest_path=out_dir / "shadow.manifest.json",
+        manifest_sha256=manifest_sha,
+        bank_code=bank_res.bank_code,
+        output_format=output_format,
+        invoice_count=len(shadow_invs),
+        bank_tx_count=bank_res.transaction_count,
+        leak_checked=leak_checked,
+        leak_passed=leak_passed,
+    )
+
+
 __all__ = [
     "BankOutputFormat",
     "BankShadowResult",
     "ShadowInvoiceRef",
+    "ThreeWayShadowResult",
     "generate_shadow_bank_statement",
+    "generate_three_way_shadow_bundle",
 ]

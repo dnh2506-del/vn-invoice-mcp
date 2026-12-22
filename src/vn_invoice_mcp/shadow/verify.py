@@ -58,13 +58,14 @@ from vn_invoice_mcp.shadow.privacy import (
 from vn_invoice_mcp.shadow.vocab import is_vocab_token, tokenize_text
 
 _DATA_EXTENSIONS = frozenset(
-    {".xml", ".xlsx", ".xlsm", ".csv", ".db", ".sqlite", ".sqlite3", ".sql"}
+    {".xml", ".xlsx", ".xlsm", ".xls", ".csv", ".db", ".sqlite", ".sqlite3", ".sql"}
 )
 _SKIP_FILENAMES = frozenset({MANIFEST_FILENAME, "ground_truth.json", LEAK_REPORT_FILENAME})
 
 _CODE_COL_SHAPE_RE = re.compile(r"^[A-Za-z]{2,8}[-_/]?\d{3,12}$")
 _DIGITS_10_RE = re.compile(r"(?<!\d)(\d{10}(?:-\d{3})?)(?!\d)")
 _DIGITS_12_RE = re.compile(r"(?<!\d)(\d{12})(?!\d)")
+_BANK_ACCT_DIGITS_RE = re.compile(r"(?<!\d)(\d{8,19})(?!\d)")
 
 _FREE_TEXT_HINTS = (
     "ten",
@@ -83,6 +84,21 @@ _FREE_TEXT_HINTS = (
     "ghi chu",
     "remark",
     "dien giai",
+    "noi dung",
+    "memo",
+    "narration",
+    "counterparty",
+    "thu huong",
+    "doi tac",
+    "chu tk",
+    "beneficiary",
+    "remitter",
+)
+_BANK_ID_HINTS = (
+    "stk",
+    "account",
+    "tai khoan",
+    "iban",
 )
 _CATEGORY_HINTS = ("status", "category", "vendor", "loai", "kind", "hang", "airline", "pban")
 _DATE_HINTS = ("date", "ngay", "nlap")
@@ -99,7 +115,9 @@ class _TabularView:
 
 
 def _has_hint(col_name: str, hints: tuple[str, ...]) -> bool:
-    norm = normalize(col_name)
+    from vn_invoice_mcp.core.text import normalize_text
+
+    norm = normalize_text(col_name)
     return any(h in norm for h in hints)
 
 
@@ -108,13 +126,53 @@ def _is_code_value(text: str) -> bool:
 
 
 def _read_csv_view(path: Path, rel_label: str) -> _TabularView | None:
-    raw = path.read_text(encoding="utf-8", errors="replace")
+    raw = path.read_text(encoding="utf-8-sig", errors="replace")
     parsed = list(csv.reader(io.StringIO(raw)))
     if not parsed:
         return None
+    # Detect whether row 0 is a single-cell banner (common on bank statements).
+    if len(parsed) >= 2 and len(parsed[0]) == 1 and len(parsed[1]) >= 2:
+        banner_row = (parsed[0][0], *([""] * (len(parsed[1]) - 1)))
+        cols = tuple(str(c) for c in parsed[1])
+        rows = (banner_row, *(tuple(cell for cell in r) for r in parsed[2:]))
+        return _TabularView(label=rel_label, columns=cols, rows=rows)
     cols = tuple(str(c) for c in parsed[0])
     rows = tuple(tuple(cell for cell in r) for r in parsed[1:])
     return _TabularView(label=rel_label, columns=cols, rows=rows)
+
+
+def _read_html_xls_view(path: Path, rel_label: str) -> _TabularView | None:
+    import lxml.etree as etree
+
+    raw_bytes = path.read_bytes()
+    if raw_bytes.startswith(b"\xd0\xcf\x11\xe0"):
+        return None
+    text = raw_bytes.decode("utf-8-sig", errors="replace")
+    low = text.lstrip()[:512].lower()
+    if not any(tok in low for tok in ("<html", "<table", "<!doctype")):
+        return None
+    wrapped = text if "<html" in text.lower() else f"<div>{text}</div>"
+    parser = etree.HTMLParser(recover=True, encoding="utf-8")
+    root = etree.fromstring(wrapped.encode("utf-8"), parser=parser)
+    etree.strip_elements(root, "script", "style", "iframe", "link", "object", with_tail=False)
+    table_rows: list[tuple[str, ...]] = []
+    for tr in root.xpath("//tr"):
+        if tr.xpath(".//table"):
+            continue
+        cells = tr.xpath("./th | ./td")
+        if not cells:
+            continue
+        table_rows.append(tuple("".join(str(part) for part in c.itertext()).strip() for c in cells))
+    if not table_rows:
+        return None
+    if len(table_rows) >= 2 and len(table_rows[0]) == 1 and len(table_rows[1]) >= 2:
+        banner = (table_rows[0][0], *([""] * (len(table_rows[1]) - 1)))
+        return _TabularView(
+            label=rel_label,
+            columns=table_rows[1],
+            rows=(banner, *table_rows[2:]),
+        )
+    return _TabularView(label=rel_label, columns=table_rows[0], rows=tuple(table_rows[1:]))
 
 
 def _read_xlsx_views(path: Path, rel_label: str) -> list[_TabularView]:
@@ -170,6 +228,14 @@ def _check_real_ids_in_text(text: str) -> bool:
     return any(is_real_cccd(match.group(1)) for match in _DIGITS_12_RE.finditer(text))
 
 
+def _is_non_synthetic_bank_acct(raw_text: str) -> bool:
+    for match in _BANK_ACCT_DIGITS_RE.finditer(raw_text):
+        digits = match.group(1)
+        if not (digits.startswith("99") or digits.startswith("0000")):
+            return True
+    return False
+
+
 def _scan_cell(
     *,
     table_label: str,
@@ -177,6 +243,7 @@ def _scan_cell(
     row_index: int,
     raw_value: object,
     is_free_text: bool,
+    is_bank_id: bool = False,
     short_sensitive: frozenset[str],
     long_sensitive: tuple[str, ...],
     real: RealReference,
@@ -204,6 +271,19 @@ def _scan_cell(
                 column=col_alias,
                 row_index=row_index,
                 detail="Real MST or CCCD identifier detected",
+            )
+        )
+
+    # Check 3b: real non-synthetic bank account / STK in bank ID columns
+    if is_bank_id and _is_non_synthetic_bank_acct(raw_text):
+        failures.append(
+            LeakIssue(
+                code="LK010_REAL_BANK_ACCOUNT_OR_REF",
+                severity="ERROR",
+                table_or_file=table_label,
+                column=col_alias,
+                row_index=row_index,
+                detail="Non-synthetic bank account number detected",
             )
         )
 
@@ -285,6 +365,7 @@ def _scan_tabular_view(
 ) -> None:
     col_aliases = [f"col_{idx + 1:02d}" for idx in range(len(view.columns))]
     free_text_flags = [_has_hint(col, _FREE_TEXT_HINTS) for col in view.columns]
+    bank_id_flags = [_has_hint(col, _BANK_ID_HINTS) for col in view.columns]
     cat_idx = next((i for i, c in enumerate(view.columns) if _has_hint(c, _CATEGORY_HINTS)), None)
     date_idx = next((i for i, c in enumerate(view.columns) if _has_hint(c, _DATE_HINTS)), None)
     amt_idx = next((i for i, c in enumerate(view.columns) if _has_hint(c, _AMOUNT_HINTS)), None)
@@ -304,6 +385,7 @@ def _scan_tabular_view(
                 row_index=r_idx,
                 raw_value=cell,
                 is_free_text=free_text_flags[c_idx],
+                is_bank_id=bank_id_flags[c_idx],
                 short_sensitive=short_sensitive,
                 long_sensitive=long_sensitive,
                 real=real,
@@ -552,6 +634,12 @@ def verify_leak(
             for view in _read_xlsx_views(child, rel_posix):
                 _scan_tabular_view(
                     view, real, short_sens, long_sens, failures, warnings, regen_candidates
+                )
+        elif ext == ".xls":
+            xls_view = _read_html_xls_view(child, rel_posix)
+            if xls_view is not None:
+                _scan_tabular_view(
+                    xls_view, real, short_sens, long_sens, failures, warnings, regen_candidates
                 )
         elif ext in (".db", ".sqlite", ".sqlite3"):
             for view in _read_sqlite_views(child, rel_posix):

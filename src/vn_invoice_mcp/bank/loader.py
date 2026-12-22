@@ -11,7 +11,9 @@ Key invariants:
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
+import json
 import numbers
 import re
 import unicodedata
@@ -41,6 +43,8 @@ from vn_invoice_mcp.core.text import normalize_text
 from vn_invoice_mcp.models.finding import Finding
 
 DEFAULT_MAX_STATEMENT_BYTES = 50 * 1024 * 1024
+DEFAULT_MAX_STATEMENT_ROWS = 100_000
+DEFAULT_MAX_STATEMENT_CELLS = 2_000_000
 
 _XLSX_MAGIC = b"PK\x03\x04"
 _OLE2_MAGIC = b"\xd0\xcf\x11\xe0"
@@ -406,15 +410,25 @@ def _parse_xlsx_bytes(
             wb.close()
 
 
-def _parse_html_xls(text: str, encoding_used: str, findings: tuple[Finding, ...]) -> _ParsedTable:
+def _parse_html_xls(
+    text: str,
+    encoding_used: str,
+    findings: tuple[Finding, ...],
+    *,
+    source_ref: str = "",
+    max_rows: int = DEFAULT_MAX_STATEMENT_ROWS,
+    max_cells: int = DEFAULT_MAX_STATEMENT_CELLS,
+) -> tuple[_ParsedTable | None, Finding | None]:
     wrapped = text if "<html" in text.lower() else f"<div>{text}</div>"
     parser = etree.HTMLParser(recover=True, encoding="utf-8")
     root = etree.fromstring(wrapped.encode("utf-8"), parser=parser)
+    etree.strip_elements(root, "script", "style", "iframe", "link", "object", with_tail=False)
     rows: list[tuple[object, ...]] = []
     row_numbers: list[int] = []
     merged_rows: set[int] = set()
 
     row_no = 0
+    cell_count = 0
     for tr in root.xpath("//tr"):
         if tr.xpath(".//table"):
             continue
@@ -422,6 +436,19 @@ def _parse_html_xls(text: str, encoding_used: str, findings: tuple[Finding, ...]
         if not cells:
             continue
         row_no += 1
+        if row_no > max_rows:
+            return None, build_bank_finding(
+                "B003_EMPTY_OR_CORRUPT_FILE",
+                evidence={"limit_exceeded": "max_rows", "max_rows": str(max_rows)},
+                source_ref=source_ref,
+            )
+        cell_count += len(cells)
+        if cell_count > max_cells:
+            return None, build_bank_finding(
+                "B003_EMPTY_OR_CORRUPT_FILE",
+                evidence={"limit_exceeded": "max_cells", "max_cells": str(max_cells)},
+                source_ref=source_ref,
+            )
         row_vals: list[object] = []
         has_wide_colspan = False
         for cell in cells:
@@ -435,34 +462,61 @@ def _parse_html_xls(text: str, encoding_used: str, findings: tuple[Finding, ...]
         rows.append(tuple(row_vals))
         row_numbers.append(row_no)
 
-    return _ParsedTable(
-        file_format="html_xls",
-        rows=tuple(rows),
-        row_numbers=tuple(row_numbers),
-        merged_rows=frozenset(merged_rows),
-        numeric_coords=frozenset(),
-        encoding_used=encoding_used,
-        findings=findings,
+    return (
+        _ParsedTable(
+            file_format="html_xls",
+            rows=tuple(rows),
+            row_numbers=tuple(row_numbers),
+            merged_rows=frozenset(merged_rows),
+            numeric_coords=frozenset(),
+            encoding_used=encoding_used,
+            findings=findings,
+        ),
+        None,
     )
 
 
-def _parse_csv_text(text: str, encoding_used: str, findings: tuple[Finding, ...]) -> _ParsedTable:
+def _parse_csv_text(
+    text: str,
+    encoding_used: str,
+    findings: tuple[Finding, ...],
+    *,
+    source_ref: str = "",
+    max_rows: int = DEFAULT_MAX_STATEMENT_ROWS,
+    max_cells: int = DEFAULT_MAX_STATEMENT_CELLS,
+) -> tuple[_ParsedTable | None, Finding | None]:
     delimiter = _detect_csv_delimiter(text)
-    parsed = list(csv.reader(io.StringIO(text), delimiter=delimiter))
     rows: list[tuple[object, ...]] = []
     row_numbers: list[int] = []
-    for idx, row_vals in enumerate(parsed, start=1):
+    cell_count = 0
+    for idx, row_vals in enumerate(csv.reader(io.StringIO(text), delimiter=delimiter), start=1):
+        if idx > max_rows:
+            return None, build_bank_finding(
+                "B003_EMPTY_OR_CORRUPT_FILE",
+                evidence={"limit_exceeded": "max_rows", "max_rows": str(max_rows)},
+                source_ref=source_ref,
+            )
+        cell_count += len(row_vals)
+        if cell_count > max_cells:
+            return None, build_bank_finding(
+                "B003_EMPTY_OR_CORRUPT_FILE",
+                evidence={"limit_exceeded": "max_cells", "max_cells": str(max_cells)},
+                source_ref=source_ref,
+            )
         rows.append(tuple(_nfc_clean(cell).strip() for cell in row_vals))
         row_numbers.append(idx)
-    return _ParsedTable(
-        file_format="csv",
-        rows=tuple(rows),
-        row_numbers=tuple(row_numbers),
-        merged_rows=frozenset(),
-        numeric_coords=frozenset(),
-        encoding_used=encoding_used,
-        csv_delimiter=delimiter,
-        findings=findings,
+    return (
+        _ParsedTable(
+            file_format="csv",
+            rows=tuple(rows),
+            row_numbers=tuple(row_numbers),
+            merged_rows=frozenset(),
+            numeric_coords=frozenset(),
+            encoding_used=encoding_used,
+            csv_delimiter=delimiter,
+            findings=findings,
+        ),
+        None,
     )
 
 
@@ -687,12 +741,41 @@ def _resolve_movement(
     return None
 
 
+def _content_tx_hash(
+    tx_date: date,
+    direction: BankDirection,
+    magnitude: Decimal,
+    currency: str,
+    tx_ref: str | None,
+    memo: str,
+    cp_acct: str | None,
+    cp_name: str | None,
+) -> str:
+    payload = json.dumps(
+        [
+            tx_date.isoformat(),
+            direction.value,
+            str(magnitude.normalize()) if magnitude != 0 else "0",
+            currency,
+            (tx_ref or "").strip(),
+            normalize_text(memo),
+            (cp_acct or "").strip(),
+            normalize_text(cp_name or ""),
+        ],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:12]
+
+
 def load_bank_statement(
     path: str | Path,
     *,
     bank: str | None = None,
     profile: BankProfile | None = None,
     max_bytes: int = DEFAULT_MAX_STATEMENT_BYTES,
+    max_rows: int = DEFAULT_MAX_STATEMENT_ROWS,
+    max_cells: int = DEFAULT_MAX_STATEMENT_CELLS,
 ) -> BankStatement:
     """Load and normalize a bank statement (``.xlsx``, ``.csv``, HTML-``.xls``) fail-soft."""
     resolved = Path(path)
@@ -784,9 +867,37 @@ def load_bank_statement(
             )
         prefix_lower = text.lstrip()[:512].lower()
         if any(token in prefix_lower for token in _HTML_SNIFF_TOKENS):
-            table = _parse_html_xls(text, enc_used, enc_findings)
+            table, parse_err = _parse_html_xls(
+                text,
+                enc_used,
+                enc_findings,
+                source_ref=source_label,
+                max_rows=max_rows,
+                max_cells=max_cells,
+            )
+            if table is None:
+                return BankStatement(
+                    file_path=str(resolved),
+                    file_format="html_xls",
+                    encoding_used=enc_used,
+                    findings=(*enc_findings, *((parse_err,) if parse_err is not None else ())),
+                )
         else:
-            table = _parse_csv_text(text, enc_used, enc_findings)
+            table, parse_err = _parse_csv_text(
+                text,
+                enc_used,
+                enc_findings,
+                source_ref=source_label,
+                max_rows=max_rows,
+                max_cells=max_cells,
+            )
+            if table is None:
+                return BankStatement(
+                    file_path=str(resolved),
+                    file_format="csv",
+                    encoding_used=enc_used,
+                    findings=(*enc_findings, *((parse_err,) if parse_err is not None else ())),
+                )
 
     candidates: list[BankProfile]
     if profile is not None:
@@ -829,6 +940,7 @@ def load_bank_statement(
     transactions: list[BankTransaction] = []
     debit_list: list[Decimal] = []
     credit_list: list[Decimal] = []
+    tx_hash_counts: Counter[str] = Counter()
     rows_skipped = 0
 
     for grid_idx in range(best_header.header_grid_idx + 1, len(table.rows)):
@@ -928,7 +1040,11 @@ def load_bank_statement(
             for fname, c_idx in col_map.items()
             if _cell_at(row_vals, c_idx) is not None
         }
-        tx_id = f"TX-{len(transactions) + 1:06d}"
+        tx_hash = _content_tx_hash(
+            tx_date, direction, magnitude, currency, tx_ref, memo, cp_acct, cp_name
+        )
+        tx_hash_counts[tx_hash] += 1
+        tx_id = f"TX-{tx_hash}-{tx_hash_counts[tx_hash]:02d}"
         transactions.append(
             BankTransaction(
                 tx_id=tx_id,
@@ -975,6 +1091,8 @@ def load_bank_statement(
 
 __all__ = [
     "DEFAULT_MAX_STATEMENT_BYTES",
+    "DEFAULT_MAX_STATEMENT_CELLS",
+    "DEFAULT_MAX_STATEMENT_ROWS",
     "load_bank_statement",
     "parse_bank_amount",
 ]

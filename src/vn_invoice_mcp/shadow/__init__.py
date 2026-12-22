@@ -6,7 +6,9 @@ from vn_invoice_mcp.shadow.gen_bank import (
     BankOutputFormat,
     BankShadowResult,
     ShadowInvoiceRef,
+    ThreeWayShadowResult,
     generate_shadow_bank_statement,
+    generate_three_way_shadow_bundle,
 )
 from vn_invoice_mcp.shadow.gen_excel import (
     SYNTHETIC_XLSX_KEYWORDS,
@@ -146,6 +148,7 @@ __all__ = [
     "ShadowProfile",
     "SqlShadowResult",
     "TableProfile",
+    "ThreeWayShadowResult",
     "XmlStructureProfile",
     "alias_name",
     "apply_dp_histogram",
@@ -172,6 +175,7 @@ __all__ = [
     "generate_synthetic_email",
     "generate_synthetic_mst",
     "generate_synthetic_phone",
+    "generate_three_way_shadow_bundle",
     "is_allowlisted_name",
     "is_real_cccd",
     "is_real_mst",

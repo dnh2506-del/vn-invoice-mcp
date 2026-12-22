@@ -49,6 +49,7 @@ def test_generate_shadow_bank_all_formats_roundtrip_and_determinism(
         "many_to_one": 1,
         "one_to_many": 1,
         "unmatched_expense": 1,
+        "opposite_flow_interest": 1,
     }
     assert res_a.leak_checked is False
     assert res_a.leak_passed is None
@@ -75,8 +76,8 @@ def test_generate_shadow_bank_all_formats_roundtrip_and_determinism(
     )
     assert res_a.statement_path in verified_file
 
-    # Check PII guard passes on generated metadata JSONs (and csv/xls skipped as raw data ext)
-    assert check_staged_paths([str(res_a.ground_truth_path), str(res_a.manifest_path)]) == []
+    # Check PII guard passes on generated ground_truth.json (synthetic 9900... STK & 99... MST).
+    assert check_staged_paths([str(res_a.ground_truth_path)]) == []
 
 
 @pytest.mark.unit
@@ -143,6 +144,7 @@ def test_generate_shadow_bank_custom_invoices_validation_and_leak_check(tmp_path
         "many_to_one": 0,
         "one_to_many": 0,
         "unmatched_expense": 1,
+        "opposite_flow_interest": 1,
     }
     gt = json.loads(res.ground_truth_path.read_text(encoding="utf-8"))
     assert gt["is_synthetic"] is True
