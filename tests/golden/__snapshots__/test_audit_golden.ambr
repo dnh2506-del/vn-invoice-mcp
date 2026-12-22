@@ -313,7 +313,7 @@
       "tax_per_rate_vnd": "1",
       "total_payable_vnd": "5"
     },
-    "tool_version": "0.2.0"
+    "tool_version": "0.3.0"
   }
   
   '''
@@ -323,7 +323,7 @@
   # Báo cáo kiểm toán hóa đơn điện tử
   
   - Thời điểm tạo: `2026-12-18T00:00:00Z`
-  - Phiên bản công cụ: `0.2.0`
+  - Phiên bản công cụ: `0.3.0`
   
   ## Tổng quan
   

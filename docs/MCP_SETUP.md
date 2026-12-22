@@ -87,7 +87,7 @@
 | `--roots <DIR>` | `cwd` (fail-closed) | Giới hạn đọc/ghi trong danh sách thư mục hợp lệ. Chặn `..`, symlink/junction thoát root, đường dẫn UNC/device, NTFS ADS, tên thiết bị Windows (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`). Chỉ cho đọc `.xml`, `.xlsx`, `.xlsm`, `.xls`, `.csv`, `.zip` (và `.yaml`/`.yml` riêng cho `profile_a`/`profile_b`). |
 | `--shadow-only` | `false` | Khóa cứng chỉ cho đọc nguồn có `shadow.manifest.json` hợp lệ (`is_synthetic: true`, SHA-256 khớp, kèm xác thực 5 điều kiện nếu có `leak_report.json` và chặn mọi MST/CCCD không đầu `99` trong thẻ/cột định danh). Tự động vô hiệu hóa `generate_shadow_data`. |
 | `--redact strict\|partial\|off` | `strict` | `strict`: chỉ trả số tiền tổng hợp, che MST giữa (`2 đầu + 2 cuối`), rút gọn tên, `PERSONID`/`CONTACT`/`ADDRESS`/`FREETEXT` bị bỏ (`DROP`), tên sheet thành `sheet#N`, tiêu đề cột ngoài profile YAML thành `col#N`. `partial`: mở số tiền từng dòng, che một phần tên/sheet/label, giữ 3 số cuối CCCD. `off`: **chỉ** cho phép khi toàn bộ nguồn trong lời gọi đều đạt `shadow.manifest.json` hợp lệ **hoặc** người dùng đặt cờ `--i-understand-data-leaves-machine`. |
-| `--read-only` | `false` | Chặn mọi thao tác ghi đĩa (`generate_shadow_data` và `reconcile_excel_xml` khi có tham số `out`). Chạy `reconcile_excel_xml` không truyền `out` vẫn hoạt động bình thường. |
+| `--read-only` | `false` | Chặn mọi thao tác ghi đĩa (`generate_shadow_data` và các tool `reconcile_*` / `export_accounting_sheet` khi truyền `out_dir`/`out`). Chạy không truyền `out_dir`/`out` vẫn hoạt động bình thường trong bộ nhớ. |
 | `--i-understand-data-leaves-machine` | `false` | Xác nhận tường minh khi dùng `--redact off` trên dữ liệu thật (dữ liệu trả về MCP client có thể đi lên mô hình AI đám mây). |
 | `--max-response-bytes <INT>` | `200000` | Trần byte UTF-8 tối đa trên toàn bộ wire response (`content` + `structuredContent`). Vượt trần sẽ tự phân trang/rút gọn JSON hợp lệ kèm `truncated: true`. |
 | `--tool-timeout <INT>` | `60` | Giới hạn thời gian hợp tác (giây) cho mỗi lời gọi tool; vượt hạn trả `E_TIMEOUT` và không commit vào `run_store`. |
@@ -103,19 +103,22 @@
 
 ## 3. Danh mục Tools, Resources và Prompt Templates
 
-### 8 Tools
+### 11 Tools (6 chỉ đọc + 5 có thể ghi)
 | Tool | `readOnlyHint` | `destructiveHint` | Ghi chú chính |
 |------|----------------|-------------------|---------------|
 | `parse_einvoice_dir` | `true` | `false` | Đọc XML/ZIP (`parse_invoice_bytes`), hỗ trợ phân trang và lọc `fields` (sau redact). |
 | `audit_invoice_math` | `true` | `false` | Bắt buộc XOR: truyền `path` **hoặc** `run_id` (từ `parse_einvoice_dir`, yêu cầu `items_complete=true`). |
 | `reconcile_excel_xml` | `false` | `false` | Không truyền `out` -> 0 ghi đĩa (chạy được dưới `--read-only`); có `out` -> ghi nguyên tử không ghi đè. |
-| `generate_shadow_data` | `false` | `false` | Hỗ trợ `invoices\|excel\|sql\|recon_pair` (`1 <= rows <= 50000`); bị chặn dưới `--read-only` hoặc `--shadow-only`. |
+| `reconcile_three_way` | `false` | `false` | Đối soát 3 chiều (XML ↔ Sổ công nợ ↔ Sao kê NH); kiểm `--shadow-only` trên cả 3 đầu vào; không truyền `out_dir` -> 0 ghi đĩa. |
+| `reconcile_cnb_payroll` | `false` | `false` | Đối soát C&B 2 tầng (Lương ↔ C12-TS/D02-LT ↔ Batch/Sao kê NH); kiểm `--shadow-only` trên mọi đầu vào; **DROP** toàn bộ PII nhân sự & text tự do ở cả `strict` và `partial`. |
+| `export_accounting_sheet` | `false` | `false` | Xuất mẫu MISA/Fast hoặc bảng kê GTGT đầu vào (`vat-schedule`); `bank_recon_json` bị từ chối fail-closed nếu thiếu manifest dưới `--shadow-only`; sai schema trả `EXP007_INVALID_BANK_RECON_JSON`. |
+| `generate_shadow_data` | `false` | `false` | Hỗ trợ `invoices\|excel\|sql\|recon_pair\|bank\|three_way` (`1 <= rows <= 50000`); bị chặn dưới `--read-only` hoặc `--shadow-only`. |
 | `explain_difference` | `true` | `false` | Giải thích chênh lệch tổng VND hiệu lực theo `run_id` (yêu cầu `items_complete=true`). |
 | `profile_excel` | `true` | `false` | Trả cấu trúc sheet/cột gợi ý (không bao giờ trả giá trị ô). |
 | `list_findings` | `true` | `false` | Liệt kê finding theo `run_id`, lọc `severity`/`code`, phân trang. |
-| `get_run_summary` | `true` | `false` | Tóm tắt thống kê một lần chạy (kèm cờ `items_complete`). |
+| `get_run_summary` | `true` | `false` | Tóm tắt thống kê một lần chạy (kèm cờ `items_complete`, hỗ trợ cả `cnb` & `export_accounting`). |
 
-> Cả 8 tool đều đặt tường minh `idempotentHint: true` và `openWorldHint: false`.
+> Cả 11 tool đều đặt tường minh `idempotentHint: true` và `openWorldHint: false`.
 
 ### 3 Resources
 - `vninv://runs/{id}/summary` — tóm tắt run theo `run_id` (định dạng `^[A-Za-z0-9_-]{22}$`, không liệt kê run).
