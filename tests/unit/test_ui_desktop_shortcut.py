@@ -12,10 +12,11 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
-from vn_invoice_mcp.cli import desktop_cmd, gui_cmd
+from vn_invoice_mcp.cli import gui_cmd
 from vn_invoice_mcp.cli.app import app, main
 from vn_invoice_mcp.cli.exit_codes import EXIT_INPUT_ERROR, EXIT_OK, EXIT_USAGE
 from vn_invoice_mcp.cli.output import emit_error, emit_json
+from vn_invoice_mcp.ui import desktop_shortcut
 from vn_invoice_mcp.ui.desktop_shortcut import (
     DESKTOP_SHORTCUT_NAME,
     SENDTO_SHORTCUT_NAME,
@@ -183,14 +184,14 @@ def test_install_status_uninstall_shortcuts_and_cli(
     assert runner.invoke(app, ["desktop", "--help"]).exit_code == EXIT_OK
 
     monkeypatch.setattr(
-        desktop_cmd,
+        desktop_shortcut,
         "install_desktop_shortcuts",
         lambda **_kw: res,
     )
     assert runner.invoke(app, ["desktop", "install"]).exit_code == EXIT_OK
 
     monkeypatch.setattr(
-        desktop_cmd,
+        desktop_shortcut,
         "install_desktop_shortcuts",
         lambda **_kw: (_ for _ in ()).throw(JobProtocolError(EXIT_USAGE, "bad flag")),
     )
@@ -225,14 +226,14 @@ def test_install_status_uninstall_shortcuts_and_cli(
     )
 
     monkeypatch.setattr(
-        desktop_cmd,
+        desktop_shortcut,
         "desktop_shortcuts_status",
         lambda **_kw: (_ for _ in ()).throw(JobProtocolError(EXIT_INPUT_ERROR, "no appdata")),
     )
     assert runner.invoke(app, ["desktop", "status"]).exit_code == EXIT_INPUT_ERROR
 
     monkeypatch.setattr(
-        desktop_cmd,
+        desktop_shortcut,
         "uninstall_desktop_shortcuts",
         lambda **_kw: (_ for _ in ()).throw(JobProtocolError(EXIT_INPUT_ERROR, "symlink")),
     )

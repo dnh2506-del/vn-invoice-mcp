@@ -10,12 +10,6 @@ import typer
 from vn_invoice_mcp.cli.exit_codes import EXIT_OK
 from vn_invoice_mcp.cli.guards import guarded
 from vn_invoice_mcp.cli.output import emit_error
-from vn_invoice_mcp.ui.excel_addin import (
-    export_addin_sources,
-    inject_ribbon_custom_ui,
-    install_excel_addin,
-)
-from vn_invoice_mcp.ui.job_protocol import JobProtocolError
 
 excel_addin_app = typer.Typer(
     name="excel-addin",
@@ -53,6 +47,9 @@ def excel_addin_install_command(
     ] = None,
 ) -> None:
     """Cài đặt Excel Add-in `.xlam` an toàn."""
+    from vn_invoice_mcp.ui.excel_addin import install_excel_addin
+    from vn_invoice_mcp.ui.job_protocol import JobProtocolError
+
     try:
         result = install_excel_addin(
             from_file,
@@ -79,6 +76,9 @@ def excel_addin_export_source_command(
     ],
 ) -> None:
     """Xuất nguyên byte tài nguyên `VnInvRibbon.bas` và `customUI14.xml`."""
+    from vn_invoice_mcp.ui.excel_addin import export_addin_sources
+    from vn_invoice_mcp.ui.job_protocol import JobProtocolError
+
     try:
         written = export_addin_sources(out_dir)
     except JobProtocolError as exc:
@@ -109,6 +109,9 @@ def excel_addin_patch_ribbon_command(
     ] = None,
 ) -> None:
     """Vá OOXML Ribbon cho `.xlam` một cách idempotent."""
+    from vn_invoice_mcp.ui.excel_addin import inject_ribbon_custom_ui
+    from vn_invoice_mcp.ui.job_protocol import JobProtocolError
+
     try:
         ui_xml = custom_ui.read_text(encoding="utf-8") if custom_ui is not None else None
         patched = inject_ribbon_custom_ui(xlam_input, xlam_output, custom_ui_xml=ui_xml)

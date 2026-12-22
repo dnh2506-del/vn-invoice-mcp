@@ -9,7 +9,6 @@ import typer
 
 from vn_invoice_mcp.cli.exit_codes import EXIT_OK
 from vn_invoice_mcp.cli.guards import guarded
-from vn_invoice_mcp.ui.controller import UiController
 
 
 def _launch_gui(paths: list[str]) -> int:
@@ -42,6 +41,8 @@ def gui_command(
 ) -> None:
     """Mở giao diện desktop offline hoặc chạy tác vụ IPC qua `--job-file`."""
     if job_file is not None:
+        from vn_invoice_mcp.ui.controller import UiController
+
         exit_code = UiController().run_job_file(job_file, result_path=result_file)
         if exit_code != EXIT_OK:
             raise typer.Exit(exit_code)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import shutil
 import subprocess
 import sys
 import threading
@@ -18,10 +19,18 @@ SUBPROCESS_TIMEOUT_SECONDS = 30
 
 
 def _vninv_console_script() -> Path:
+    py_exe = Path(sys.executable).resolve()
     exe_name = "vninv.exe" if os.name == "nt" else "vninv"
-    candidate = Path(sys.executable).resolve().parent / exe_name
-    assert candidate.is_file(), f"Console script not found next to sys.executable: {candidate}"
-    return candidate
+    candidates: list[Path] = [py_exe.with_name(exe_name)]
+    if os.name == "nt":
+        candidates.append(py_exe.parent / "Scripts" / "vninv.exe")
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    found = shutil.which("vninv")
+    if found:
+        return Path(found)
+    raise AssertionError(f"Console script '{exe_name}' not found near {py_exe} or on PATH")
 
 
 def _run_vninv(

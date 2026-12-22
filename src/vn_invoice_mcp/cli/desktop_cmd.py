@@ -10,12 +10,6 @@ import typer
 from vn_invoice_mcp.cli.exit_codes import EXIT_OK
 from vn_invoice_mcp.cli.guards import guarded
 from vn_invoice_mcp.cli.output import emit_error
-from vn_invoice_mcp.ui.desktop_shortcut import (
-    desktop_shortcuts_status,
-    install_desktop_shortcuts,
-    uninstall_desktop_shortcuts,
-)
-from vn_invoice_mcp.ui.job_protocol import JobProtocolError
 
 desktop_app = typer.Typer(
     name="desktop",
@@ -54,6 +48,9 @@ def desktop_install_command(
     ] = None,
 ) -> None:
     """Cài đặt shortcut `.lnk` dùng `pythonw.exe -m vn_invoice_mcp gui`."""
+    from vn_invoice_mcp.ui.desktop_shortcut import install_desktop_shortcuts
+    from vn_invoice_mcp.ui.job_protocol import JobProtocolError
+
     try:
         result = install_desktop_shortcuts(
             sendto_only=sendto_only,
@@ -82,6 +79,9 @@ def desktop_status_command(
     ] = None,
 ) -> None:
     """Hiển thị trạng thái tồn tại của shortcut `.lnk`."""
+    from vn_invoice_mcp.ui.desktop_shortcut import desktop_shortcuts_status
+    from vn_invoice_mcp.ui.job_protocol import JobProtocolError
+
     try:
         status = desktop_shortcuts_status(desktop_dir=desktop_dir, sendto_dir=sendto_dir)
     except JobProtocolError as exc:
@@ -105,6 +105,9 @@ def desktop_uninstall_command(
     ] = None,
 ) -> None:
     """Gỡ bỏ shortcut `.lnk` an toàn."""
+    from vn_invoice_mcp.ui.desktop_shortcut import uninstall_desktop_shortcuts
+    from vn_invoice_mcp.ui.job_protocol import JobProtocolError
+
     try:
         result = uninstall_desktop_shortcuts(desktop_dir=desktop_dir, sendto_dir=sendto_dir)
     except JobProtocolError as exc:

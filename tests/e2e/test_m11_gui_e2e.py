@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import zipfile
@@ -20,10 +21,18 @@ VBA_BYTES = b"VBA_E2E_BINARY_PAYLOAD_SAMPLE_987654"
 
 
 def _vninv_exe() -> Path:
+    py_exe = Path(sys.executable).resolve()
     name = "vninv.exe" if os.name == "nt" else "vninv"
-    exe = Path(sys.executable).resolve().parent / name
-    assert exe.is_file(), f"Console script not found: {exe}"
-    return exe
+    candidates: list[Path] = [py_exe.with_name(name)]
+    if os.name == "nt":
+        candidates.append(py_exe.parent / "Scripts" / "vninv.exe")
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    found = shutil.which("vninv")
+    if found:
+        return Path(found)
+    raise AssertionError(f"Console script '{name}' not found near {py_exe} or on PATH")
 
 
 def _run_vninv(args: list[str], *, cwd: Path) -> subprocess.CompletedProcess[bytes]:
