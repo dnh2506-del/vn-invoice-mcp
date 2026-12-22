@@ -2,6 +2,18 @@
 
 from __future__ import annotations
 
+from vn_invoice_mcp.cnb.engine import (
+    CnBReasonCode,
+    CnBReconciliationResult,
+    CnBStatus,
+    CnBSummary,
+    EmployeeInsuranceCalc,
+    PayrollPaymentItem,
+    Tier1CheckItem,
+    Tier2InsuranceItem,
+    compute_employee_insurance,
+    reconcile_cnb,
+)
 from vn_invoice_mcp.cnb.loader import (
     DEFAULT_MAX_CNB_BYTES,
     load_batch_payroll,
@@ -37,6 +49,12 @@ from vn_invoice_mcp.cnb.profiles import (
     load_cnb_profile,
     load_cnb_profile_from_yaml,
 )
+from vn_invoice_mcp.cnb.report_cnb import (
+    CNB_OUTPUT_FILENAMES,
+    SUPPORTED_CNB_FORMATS,
+    CnBReportFormat,
+    write_cnb_reports,
+)
 
 __all__ = [
     "BHTN_CAPS_2026",
@@ -46,20 +64,32 @@ __all__ = [
     "BUILTIN_CNB_PROFILE_FILENAMES",
     "BUILTIN_CNB_ROLES",
     "CNB_MESSAGES",
+    "CNB_OUTPUT_FILENAMES",
     "DEFAULT_FOREIGNER_RATES",
     "DEFAULT_MAX_CNB_BYTES",
     "DEFAULT_VN_STANDARD_RATES",
+    "SUPPORTED_CNB_FORMATS",
     "BatchPayrollRow",
     "C12Summary",
     "CnBConfig",
     "CnBLoadResult",
     "CnBProfile",
+    "CnBReasonCode",
+    "CnBReconciliationResult",
+    "CnBReportFormat",
     "CnBRole",
+    "CnBStatus",
+    "CnBSummary",
     "D02Row",
+    "EmployeeInsuranceCalc",
     "EmployeeInsuranceGroup",
     "InsuranceRates",
+    "PayrollPaymentItem",
     "PayrollRow",
+    "Tier1CheckItem",
+    "Tier2InsuranceItem",
     "build_cnb_finding",
+    "compute_employee_insurance",
     "iter_builtin_cnb_profile_yaml_texts",
     "load_all_builtin_cnb_profiles",
     "load_batch_payroll",
@@ -68,4 +98,6 @@ __all__ = [
     "load_cnb_profile_from_yaml",
     "load_d02_roster",
     "load_payroll_sheet",
+    "reconcile_cnb",
+    "write_cnb_reports",
 ]

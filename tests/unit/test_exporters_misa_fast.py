@@ -1,0 +1,198 @@
+"""Unit tests for MISA (AMIS/SME) and Fast Accounting Excel import exporters."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import openpyxl
+import pytest
+
+from vn_invoice_mcp.exporters.misa_fast import (
+    export_accounting_xlsx,
+    export_fast_xlsx,
+    export_misa_xlsx,
+    map_tax_rate_code,
+)
+from vn_invoice_mcp.models.invoice import (
+    Invoice,
+    LineItem,
+    LineNature,
+    Party,
+    RelatedInvoice,
+    RelatedInvoiceKind,
+    TaxBreakdown,
+    TaxCategory,
+)
+
+
+def _sample_invoices() -> list[Invoice]:
+    inv1 = Invoice(
+        file="inv1.xml",
+        template_code="1",
+        series="1C26TAA",
+        number="000123",
+        issue_date=date(2026, 8, 15),
+        currency="VND",
+        fx_rate=Decimal("1"),
+        seller=Party(name="=SUM(1,2) Công ty Alpha", tax_code="9901234561"),
+        lines=(
+            LineItem(
+                line_no=1,
+                nature=LineNature.NORMAL,
+                code="001SP",
+                description="Dịch vụ phần mềm",
+                unit="Gói",
+                quantity=Decimal("2"),
+                unit_price=Decimal("1000000"),
+                amount=Decimal("2000000"),
+                tax_rate_raw="10%",
+                tax_rate=Decimal("0.10"),
+                tax_category=TaxCategory.RATE,
+            ),
+            LineItem(
+                line_no=2,
+                nature=LineNature.DISCOUNT,
+                code="CK01",
+                description="Chiết khấu thương mại",
+                unit="Lần",
+                quantity=Decimal("1"),
+                unit_price=Decimal("200000"),
+                amount=Decimal("200000"),
+                tax_rate_raw="KTPVDC",
+                tax_category=TaxCategory.KTPVDC,
+            ),
+        ),
+        tax_breakdown=(
+            TaxBreakdown(rate_raw="10%", rate=Decimal("0.10"), tax_amount=Decimal("200000")),
+        ),
+        total_before_tax=Decimal("1800000"),
+        total_tax=Decimal("200000"),
+        total_payable=Decimal("2000000"),
+        content_hash="h1",
+    )
+    inv_adj = Invoice(
+        file="inv_adj.xml",
+        template_code="1",
+        series="1C26TAA",
+        number="000124",
+        issue_date=date(2026, 8, 16),
+        currency="VND",
+        seller=Party(name="Công ty Beta", tax_code="9909998887"),
+        lines=(
+            LineItem(
+                line_no=1,
+                nature=LineNature.NORMAL,
+                code="SP02",
+                description="Điều chỉnh giảm",
+                quantity=Decimal("1"),
+                unit_price=Decimal("-500000"),
+                amount=Decimal("-500000"),
+                tax_rate_raw="WEIRD_TAX",
+                tax_category=TaxCategory.UNKNOWN,
+            ),
+        ),
+        total_before_tax=Decimal("-500000"),
+        total_tax=Decimal("-50000"),
+        total_payable=Decimal("-550000"),
+        related_invoice=RelatedInvoice(kind=RelatedInvoiceKind.ADJUST, note="Giảm giá"),
+        content_hash="h2",
+    )
+    inv_nolines = Invoice(
+        file="inv_nolines.xml",
+        template_code="2",
+        series="2C26TBB",
+        number="000005",
+        issue_date=date(2026, 8, 17),
+        seller=Party(name="Công ty Gamma", tax_code="9901234567"),
+        total_before_tax=Decimal("1000000"),
+        total_tax=Decimal("0"),
+        total_payable=Decimal("1000000"),
+        tax_breakdown=(TaxBreakdown(rate_raw="BADRATE"),),
+        content_hash="h3",
+    )
+    return [inv1, inv_adj, inv_nolines]
+
+
+@pytest.mark.unit
+def test_map_tax_rate_code_all_variants() -> None:
+    """Cover 0%, 5%, 8%, 10%, KCT, KKKNT, KTPVDC, KHAC:x%, Decimal tax_rate, and unknown."""
+    assert map_tax_rate_code("0%") == ("0%", Decimal("0"), True)
+    assert map_tax_rate_code("5%") == ("5%", Decimal("5"), True)
+    assert map_tax_rate_code("8%") == ("8%", Decimal("8"), True)
+    assert map_tax_rate_code("10%") == ("10%", Decimal("10"), True)
+    assert map_tax_rate_code("KCT", None, TaxCategory.KCT) == ("KCT", None, True)
+    assert map_tax_rate_code("KKKNT", None, TaxCategory.KKKNT) == ("KKKNT", None, True)
+    assert map_tax_rate_code("KTPVDC", None, TaxCategory.KTPVDC) == ("KTPVDC", None, True)
+    assert map_tax_rate_code("KHAC:3,5%") == ("KHAC:3.5%", Decimal("3.5"), True)
+    assert map_tax_rate_code("", Decimal("0")) == ("0%", Decimal("0"), True)
+    assert map_tax_rate_code("", Decimal("0.05")) == ("5%", Decimal("5"), True)
+    assert map_tax_rate_code("", Decimal("0.08")) == ("8%", Decimal("8"), True)
+    assert map_tax_rate_code("", Decimal("0.10")) == ("10%", Decimal("10"), True)
+    assert map_tax_rate_code("", Decimal("0.035")) == ("KHAC:3.5%", Decimal("3.5"), True)
+    assert map_tax_rate_code("", None) == ("", None, False)
+    assert map_tax_rate_code("UNKNOWN_X", None) == ("UNKNOWN_X", None, False)
+
+
+@pytest.mark.unit
+def test_misa_and_fast_exporters_line_and_invoice_granularity(tmp_path: Path) -> None:
+    """Verify MISA/Fast sheets, @ text codes, dd/MM/yyyy, negative signs, and zero float."""
+    invs = _sample_invoices()
+
+    # MISA line granularity
+    misa_line_path = tmp_path / "misa_line.xlsx"
+    res_m = export_misa_xlsx(invs, misa_line_path, granularity="line")
+    assert res_m.target == "misa"
+    assert res_m.verification_status == "PENDING_REAL_SAMPLE"
+    assert res_m.invoice_count == 3
+    assert res_m.row_count == 4
+    codes = {f.code for f in res_m.findings}
+    assert "EXP002_NEGATIVE_ADJUSTMENT" in codes
+    assert "EXP003_UNKNOWN_TAX_RATE" in codes
+
+    wb = openpyxl.load_workbook(misa_line_path, data_only=False)
+    try:
+        assert wb.sheetnames == ["MISA_Import", "Huong_Dan_Import"]
+        ws = wb["MISA_Import"]
+        # Row 2: inv1 line 1 (text format @ on code & date columns)
+        assert ws.cell(row=2, column=1).value == "15/08/2026"
+        assert ws.cell(row=2, column=1).number_format == "@"
+        assert ws.cell(row=2, column=4).value == "000123"
+        assert ws.cell(row=2, column=4).number_format == "@"
+        assert ws.cell(row=2, column=5).value == "9901234561"
+        assert ws.cell(row=2, column=5).number_format == "@"
+        assert str(ws.cell(row=2, column=6).value).startswith("'=SUM(1,2)")
+        assert ws.cell(row=2, column=9).value == "001SP"
+        assert ws.cell(row=2, column=9).number_format == "@"
+        assert ws.cell(row=2, column=15).value == "10%"
+        assert ws.cell(row=2, column=15).number_format == "@"
+        # Row 3: commercial discount converted to negative amount cleanly
+        assert ws.cell(row=3, column=14).value == -200000
+        assert ws.cell(row=3, column=15).value == "KTPVDC"
+        # Row 4: downward adjustment preserves negative sign
+        assert ws.cell(row=4, column=14).value == -500000
+        # Guide sheet explicitly states PENDING_REAL_SAMPLE
+        ws_g = wb["Huong_Dan_Import"]
+        assert ws_g["B5"].value == "PENDING_REAL_SAMPLE"
+    finally:
+        wb.close()
+
+    # FAST invoice granularity
+    fast_inv_path = tmp_path / "fast_inv.xlsx"
+    res_f = export_fast_xlsx(invs, fast_inv_path, granularity="invoice")
+    assert res_f.target == "fast"
+    assert res_f.row_count == 3
+    assert res_f.total_payable_vnd == Decimal("2450000")
+    wb_f = openpyxl.load_workbook(fast_inv_path, data_only=False)
+    try:
+        assert wb_f.sheetnames == ["FAST_Import", "Huong_Dan_Import"]
+        assert wb_f["FAST_Import"].cell(row=3, column=17).value == -550000
+    finally:
+        wb_f.close()
+
+    # Empty invoice list
+    empty_path = tmp_path / "empty_misa.xlsx"
+    res_e = export_accounting_xlsx([], empty_path)
+    assert res_e.invoice_count == 0
+    assert res_e.findings[0].code == "EXP001_EMPTY_INVOICE_LIST"
