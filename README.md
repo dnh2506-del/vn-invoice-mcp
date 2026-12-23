@@ -4,6 +4,8 @@
 
 **v0.3.1 · 100% chạy cục bộ · Lõi tính toán xác định (0 token AI) · `Decimal`-only · `1071 passed, 3 skipped` · `95.66%` branch coverage**
 
+<img width="959" height="478" alt="VN Invoice MCP Excel Add-in & Recon Report" src="https://github.com/user-attachments/assets/0d4515c1-34a4-4604-9ec0-569a51e33dbb" />
+
 ---
 
 ## Tổng quan 6 nhóm năng lực
