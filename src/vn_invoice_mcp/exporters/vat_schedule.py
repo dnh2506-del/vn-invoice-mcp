@@ -58,11 +58,18 @@ def _style_header(ws: Worksheet, headers: Sequence[str], row_idx: int = 1) -> No
         cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
 
 
-def _autosize(ws: Worksheet, col_count: int) -> None:
+def _autosize(
+    ws: Worksheet,
+    col_count: int,
+    *,
+    skip_cells: frozenset[tuple[int, int]] = frozenset(),
+) -> None:
     for c_idx in range(1, col_count + 1):
         letter = get_column_letter(c_idx)
         max_len = 12
         for r_idx in range(1, min(ws.max_row + 1, 200)):
+            if (r_idx, c_idx) in skip_cells:
+                continue
             v = ws.cell(row=r_idx, column=c_idx).value
             if v is not None:
                 text = str(v)
@@ -336,6 +343,7 @@ def export_vat_schedule_xlsx(
     # Tong_Hop_GTGT with live single-quoted formulas & advisory disclaimer
     ws_sum["A1"] = "BẢNG KÊ ĐỐI CHIẾU THUẾ GTGT ĐẦU VÀO (THAM KHẢO - KHÔNG PHẢI XML HTKK)"
     ws_sum["A1"].font = _FONT_TITLE
+    ws_sum["A1"].alignment = Alignment(horizontal="left", vertical="center", wrap_text=False)
     ws_sum["A2"] = "Ngưỡng TTKDTM (VND)"
     ws_sum["B2"] = _excel_num(threshold)
     ws_sum["B2"].number_format = _MONEY_FMT
@@ -344,6 +352,7 @@ def export_vat_schedule_xlsx(
         "Chỉ đánh dấu 'Cần kiểm tra' theo ngưỡng cộng dồn cùng người bán, cùng ngày "
         "(NĐ 181/2025/NĐ-CP); không tự kết luận được/không được khấu trừ thuế."
     )
+    ws_sum["B3"].alignment = Alignment(horizontal="left", vertical="center", wrap_text=False)
     _style_header(ws_sum, ("Nhóm thuế suất", "Số HĐ", "Chưa thuế (VND)", "Thuế GTGT (VND)"), 5)
     lst_q = _q("Bang_Ke_Dau_Vao")
     tax_groups = sorted({_invoice_tax_group(inv) for inv in sorted_invs}) or ["10%"]
@@ -369,7 +378,7 @@ def export_vat_schedule_xlsx(
     ct_tot.font = _FONT_BOLD
     cb_tot.number_format = _MONEY_FMT
     ct_tot.number_format = _MONEY_FMT
-    _autosize(ws_sum, 4)
+    _autosize(ws_sum, 4, skip_cells=frozenset({(1, 1), (3, 2)}))
 
     resolved: Path | None = Path(out_path) if out_path is not None else None
     if resolved is not None:

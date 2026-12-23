@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from datetime import datetime
 from pathlib import Path
@@ -21,6 +22,7 @@ from vn_invoice_mcp.ui.controller import (
     UiResultEvent,
     classify_dropped_paths,
     load_builtin_profile,
+    suggest_output_dir,
 )
 from vn_invoice_mcp.ui.job_protocol import (
     JOB_SCHEMA_VERSION,
@@ -579,3 +581,198 @@ def test_controller_extra_branches_for_high_coverage(
         ).exit_code
         == EXIT_INPUT_ERROR
     )
+
+
+@pytest.mark.unit
+def test_classify_dropped_paths_tab1_cnb_and_tab2_export(tmp_path: Path) -> None:
+    """Verify tab-aware DnD classification for Tab 1 (C&B priority + folder + fallback) & Tab 2."""
+    # Tab 1: priority traps (batch_payroll -> batch, payroll_bank -> bank, payroll -> payroll)
+    cnb_dir = tmp_path / "cnb"
+    cnb_dir.mkdir()
+    f_c12 = cnb_dir / "Thông báo C12-TS.xlsx"
+    f_d02 = cnb_dir / "D02-LT_roster.xlsx"
+    f_batch = cnb_dir / "batch_payroll.xlsx"
+    f_bank = cnb_dir / "payroll_bank.csv"
+    f_payroll = cnb_dir / "payroll.xlsx"
+    f_manifest = cnb_dir / "shadow.manifest.json"
+    for p in (f_c12, f_d02, f_batch, f_bank, f_payroll):
+        p.write_bytes(b"data")
+    f_manifest.write_text("{}", encoding="utf-8")
+
+    # Dropping the entire cnb folder scans depth-1 spreadsheets sorted by name
+    res_dir = classify_dropped_paths([cnb_dir], active_tab=1)
+    assert res_dir.cnb_c12_paths == (os.path.normpath(str(f_c12)),)
+    assert res_dir.cnb_d02_paths == (os.path.normpath(str(f_d02)),)
+    assert res_dir.cnb_batch_paths == (os.path.normpath(str(f_batch)),)
+    assert res_dir.cnb_bank_paths == (os.path.normpath(str(f_bank)),)
+    assert res_dir.cnb_payroll_paths == (os.path.normpath(str(f_payroll)),)
+    assert res_dir.cnb_payroll_fallback is False
+    assert res_dir.cnb_unclassified_paths == ()
+    assert res_dir.ignored_paths == ()
+
+    # Vietnamese diacritics, UNC, MB token, and avoiding false-positive 'mb' in 'december_payroll'
+    extra = tmp_path / "extra_cnb"
+    extra.mkdir()
+    f_unc = extra / "UNC_T08.xlsx"
+    f_mb = extra / "sao_ke_mb_08.csv"
+    f_dec = extra / "december_payroll.xlsx"
+    f_uy = extra / "Ủy nhiệm chi lương.xlsx"
+    f_empty_dir = tmp_path / "empty_cnb"
+    f_empty_dir.mkdir()
+    f_bad_ext = extra / "notes.txt"
+    for p in (f_unc, f_mb, f_dec, f_uy, f_bad_ext):
+        p.write_bytes(b"x")
+    res_hints = classify_dropped_paths(
+        [f_unc, f_mb, f_dec, f_uy, f_empty_dir, f_bad_ext, tmp_path / "missing.xlsx"],
+        active_tab=1,
+    )
+    assert res_hints.cnb_batch_paths == (
+        os.path.normpath(str(f_unc)),
+        os.path.normpath(str(f_uy)),
+    )
+    assert res_hints.cnb_bank_paths == (os.path.normpath(str(f_mb)),)
+    assert res_hints.cnb_payroll_paths == (os.path.normpath(str(f_dec)),)
+    assert len(res_hints.ignored_paths) == 3
+
+    # Safe fallback: single unknown spreadsheet assigns to payroll when empty, warns when filled
+    unknown_a = extra / "bang_du_lieu_t08.xlsx"
+    unknown_b = extra / "file_khac_t08.xlsx"
+    unknown_a.write_bytes(b"x")
+    unknown_b.write_bytes(b"x")
+
+    res_fb_empty = classify_dropped_paths([unknown_a], active_tab=1, cnb_payroll_filled=False)
+    assert res_fb_empty.cnb_payroll_paths == (os.path.normpath(str(unknown_a)),)
+    assert res_fb_empty.cnb_payroll_fallback is True
+    assert res_fb_empty.cnb_c12_paths == ()
+    assert res_fb_empty.cnb_d02_paths == ()
+
+    res_fb_filled = classify_dropped_paths([unknown_a], active_tab=1, cnb_payroll_filled=True)
+    assert res_fb_filled.cnb_payroll_paths == ()
+    assert res_fb_filled.cnb_payroll_fallback is False
+    assert res_fb_filled.cnb_unclassified_paths == (os.path.normpath(str(unknown_a)),)
+
+    res_two_unknown = classify_dropped_paths(
+        [unknown_a, unknown_b], active_tab=1, cnb_payroll_filled=False
+    )
+    assert res_two_unknown.cnb_payroll_paths == ()
+    assert len(res_two_unknown.cnb_unclassified_paths) == 2
+
+    # Tab 2 (Accounting export): multiple loose .xml in same folder -> parent dir; JSON filter
+    xml_dir = tmp_path / "xml"
+    xml_dir.mkdir()
+    x1 = xml_dir / "inv1.xml"
+    x2 = xml_dir / "inv2.xml"
+    x1.write_text("<HDon/>", encoding="utf-8")
+    x2.write_text("<HDon/>", encoding="utf-8")
+    zip_f = tmp_path / "pack.zip"
+    zip_f.write_bytes(b"PK")
+    good_json = tmp_path / "three_way_report.json"
+    good_json.write_text("{}", encoding="utf-8")
+    excluded_jsons = [
+        tmp_path / "shadow.manifest.json",
+        tmp_path / "profile.json",
+        tmp_path / "ground_truth.json",
+    ]
+    for ej in excluded_jsons:
+        ej.write_text("{}", encoding="utf-8")
+    bad_f = tmp_path / "doc.pdf"
+    bad_f.write_bytes(b"%PDF")
+
+    res_tab2 = classify_dropped_paths(
+        [x1, x2, zip_f, good_json, *excluded_jsons, bad_f, tmp_path / "missing.xml"],
+        active_tab=2,
+    )
+    assert res_tab2.xml_paths == (os.path.normpath(str(xml_dir)), os.path.normpath(str(zip_f)))
+    assert res_tab2.export_bank_json_paths == (os.path.normpath(str(good_json)),)
+    assert len(res_tab2.ignored_paths) == 5
+
+    # Single loose .xml or directory drop on Tab 2
+    res_tab2_single = classify_dropped_paths([x1, cnb_dir], active_tab=2)
+    assert res_tab2_single.xml_paths == (
+        os.path.normpath(str(cnb_dir)),
+        os.path.normpath(str(x1)),
+    )
+
+
+@pytest.mark.unit
+def test_suggest_output_dir_and_shadow_cnb_job(tmp_path: Path) -> None:
+    """Verify sibling `out_cnb`/`out_export` suggestions and `JobAction.SHADOW_CNB` execution."""
+    cnb_sub = tmp_path / "cnb"
+    cnb_sub.mkdir()
+    cnb_file = cnb_sub / "payroll.xlsx"
+    cnb_file.write_bytes(b"x")
+    assert suggest_output_dir(cnb_file, kind="cnb") == os.path.normpath(str(tmp_path / "out_cnb"))
+    assert suggest_output_dir(cnb_sub, kind="cnb") == os.path.normpath(str(tmp_path / "out_cnb"))
+
+    plain_file = tmp_path / "bang_luong.xlsx"
+    plain_file.write_bytes(b"x")
+    assert suggest_output_dir(plain_file, kind="cnb") == os.path.normpath(str(tmp_path / "out_cnb"))
+
+    xml_sub = tmp_path / "xml"
+    xml_sub.mkdir()
+    xml_file = xml_sub / "a.xml"
+    xml_file.write_text("<HDon/>", encoding="utf-8")
+    assert suggest_output_dir(xml_sub, kind="export") == os.path.normpath(
+        str(tmp_path / "out_export")
+    )
+    assert suggest_output_dir(xml_file, kind="export") == os.path.normpath(
+        str(tmp_path / "out_export")
+    )
+    plain_xml = tmp_path / "single.xml"
+    plain_xml.write_text("<HDon/>", encoding="utf-8")
+    assert suggest_output_dir(plain_xml, kind="export") == os.path.normpath(
+        str(tmp_path / "out_export")
+    )
+
+    # JobAction.SHADOW_CNB via IPC JSON and UiController
+    ctrl = UiController(clock_fn=_fixed_clock)
+    assert ctrl.execute(JobRequest(action=JobAction.SHADOW_CNB)).exit_code == EXIT_USAGE
+
+    job_f = tmp_path / "shadow_cnb_job.json"
+    out_cnb_sample = tmp_path / "sample_cnb"
+    job_f.write_text(
+        json.dumps(
+            {
+                "schema_version": JOB_SCHEMA_VERSION,
+                "action": "shadow_cnb",
+                "out_dir": str(out_cnb_sample),
+                "period": "2026-09",
+                "region": 2,
+                "overwrite": True,
+            }
+        ),
+        encoding="utf-8",
+    )
+    parsed = read_job_request(job_f)
+    assert parsed.action == JobAction.SHADOW_CNB
+    res = ctrl.execute(parsed)
+    assert res.ok is True
+    assert res.summary["period"] == "2026-09"
+    assert res.summary["region"] == 2
+    assert len(res.output_paths) == 5
+    for p in res.output_paths:
+        assert Path(p).is_file()
+    assert res.summary["suggested_out_dir"] == os.path.normpath(str(tmp_path / "out_cnb"))
+
+    # Invalid & pre-2026 periods fall back safely to 2026-08
+    res_bad_p = ctrl.execute(
+        JobRequest(
+            action=JobAction.SHADOW_CNB,
+            out_dir=str(tmp_path / "sample_cnb_fb1"),
+            period="invalid-period",
+            overwrite=True,
+        )
+    )
+    assert res_bad_p.ok is True
+    assert res_bad_p.summary["period"] == "2026-08"
+
+    res_old_p = ctrl.execute(
+        JobRequest(
+            action=JobAction.SHADOW_CNB,
+            out_dir=str(tmp_path / "sample_cnb_fb2"),
+            period="2025-12",
+            overwrite=True,
+        )
+    )
+    assert res_old_p.ok is True
+    assert res_old_p.summary["period"] == "2026-08"

@@ -26,10 +26,10 @@ class _StubDialogs:
         self._chosen_file = chosen_file
         self.errors: list[tuple[str, str]] = []
 
-    def ask_directory(self, title: str) -> str:
+    def ask_directory(self, title: str, *, initialdir: str | None = None) -> str:
         return ""
 
-    def ask_open_file(self, title: str, filetypes: Any) -> str:
+    def ask_open_file(self, title: str, filetypes: Any, *, initialdir: str | None = None) -> str:
         return self._chosen_file
 
     def show_info(self, title: str, message: str) -> None:

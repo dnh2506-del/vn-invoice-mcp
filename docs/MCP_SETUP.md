@@ -2,6 +2,8 @@
 
 `vn-invoice-mcp` cung cấp MCP Server chạy **100% cục bộ qua `stdio`**, không mở cổng mạng, không gọi Internet, không ghi cache ra đĩa, và luôn che dữ liệu nhạy cảm mặc định (`--redact strict`).
 
+> Phiên bản **v0.3.1** (`1071 passed, 3 skipped`, `95.66%` branch coverage) — giữ nguyên hợp đồng 11 MCP tools và `field_policy.py` của `v0.3.0`.
+
 ---
 
 ## 1. Cấu hình JSON sẵn dùng trên Windows 11

@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import os
 import queue
+import re
 import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import Literal, cast
 
 from vn_invoice_mcp.audit.engine import audit_paths
 from vn_invoice_mcp.audit.report import write_audit_reports
@@ -32,6 +35,7 @@ from vn_invoice_mcp.cli.recon_state import (
     write_recon_state,
 )
 from vn_invoice_mcp.core.errors import ConfigurationError
+from vn_invoice_mcp.core.text import fold_diacritics
 from vn_invoice_mcp.einvoice.loader import LoadOptions, load_invoices
 from vn_invoice_mcp.models.profile import SourceProfile
 from vn_invoice_mcp.models.recon import ReconConfig
@@ -64,6 +68,13 @@ from vn_invoice_mcp.ui.job_protocol import (
 
 _XML_EXTS: frozenset[str] = frozenset({".xml", ".zip"})
 _SPREADSHEET_EXTS: frozenset[str] = frozenset({".xlsx", ".xlsm", ".xls", ".csv"})
+_CNB_SPREADSHEET_EXTS: frozenset[str] = frozenset({".xlsx", ".xls", ".csv"})
+_EXCLUDED_EXPORT_JSON_NAMES: frozenset[str] = frozenset(
+    {"shadow.manifest.json", "profile.json", "ground_truth.json"}
+)
+_CNB_NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
+_CNB_MB_RE = re.compile(r"(?:^|_)mb(?:\d|$|_)")
+_CNB_UNC_RE = re.compile(r"(?:^|_)unc(?:\d|$|_)")
 _PROFILE_FILE_MAP: dict[str, str] = {
     "monthly_sheet": "example_monthly_sheet.yaml",
     "standard_table": "example_standard_table.yaml",
@@ -94,6 +105,14 @@ class ClassifiedPaths:
     excel_paths: tuple[str, ...] = ()
     bank_paths: tuple[str, ...] = ()
     review_report_paths: tuple[str, ...] = ()
+    cnb_payroll_paths: tuple[str, ...] = ()
+    cnb_c12_paths: tuple[str, ...] = ()
+    cnb_d02_paths: tuple[str, ...] = ()
+    cnb_batch_paths: tuple[str, ...] = ()
+    cnb_bank_paths: tuple[str, ...] = ()
+    cnb_payroll_fallback: bool = False
+    cnb_unclassified_paths: tuple[str, ...] = ()
+    export_bank_json_paths: tuple[str, ...] = ()
     ignored_paths: tuple[str, ...] = ()
 
 
@@ -150,20 +169,214 @@ def load_builtin_profile(name: str) -> SourceProfile | None:
     )
 
 
-def classify_dropped_paths(paths: Sequence[str | Path]) -> ClassifiedPaths:
-    """Classify input paths into XML, Excel/CSV ledger, bank statements, review, and ignored."""
+def _clean_drop_path(raw: str | Path) -> str:
+    cleaned = str(raw).strip().strip('"').strip("'")
+    return os.path.normpath(cleaned) if cleaned else ""
+
+
+def _classify_cnb_filename(stem: str) -> str | None:
+    folded = fold_diacritics(stem).lower()
+    norm = _CNB_NON_ALNUM_RE.sub("_", folded).strip("_")
+    if any(k in norm for k in ("c12", "thong_bao", "thongbao")):
+        return "c12"
+    if any(k in norm for k in ("d02", "roster")):
+        return "d02"
+    if (
+        any(
+            k in norm for k in ("batch", "chi_luong", "chiluong", "uy_nhiem", "uynhiem", "disburse")
+        )
+        or _CNB_UNC_RE.search(norm) is not None
+    ):
+        return "batch"
+    if (
+        any(
+            k in norm
+            for k in (
+                "bank",
+                "sao_ke",
+                "saoke",
+                "statement",
+                "vcb",
+                "tcb",
+                "mbbank",
+                "acb",
+                "bidv",
+            )
+        )
+        or _CNB_MB_RE.search(norm) is not None
+    ):
+        return "bank"
+    if any(k in norm for k in ("payroll", "bang_luong", "bangluong", "luong", "salary")):
+        return "payroll"
+    return None
+
+
+def suggest_output_dir(
+    input_path: str | Path,
+    *,
+    kind: Literal["cnb", "export"],
+) -> str:
+    """Suggest a Windows-normalized sibling output directory (`out_cnb` or `out_export`)."""
+    folder_name = "out_cnb" if kind == "cnb" else "out_export"
+    target = Path(os.path.normpath(str(input_path)))
+    if target.is_dir():
+        base = target.parent if target.parent != target else target
+    else:
+        parent = target.parent
+        parent_low = parent.name.lower()
+        is_cnb_sub = kind == "cnb" and (
+            "cnb" in parent_low or (parent / "shadow.manifest.json").is_file()
+        )
+        is_export_sub = kind == "export" and parent_low == "xml"
+        if is_cnb_sub or is_export_sub:
+            base = parent.parent if parent.parent != parent else parent
+        else:
+            base = parent
+    return os.path.normpath(str(base / folder_name))
+
+
+def _classify_tab_cnb(cleaned_paths: Sequence[str], *, cnb_payroll_filled: bool) -> ClassifiedPaths:
+    cnb_payroll_out: list[str] = []
+    cnb_c12_out: list[str] = []
+    cnb_d02_out: list[str] = []
+    cnb_batch_out: list[str] = []
+    cnb_bank_out: list[str] = []
+    unclassified_out: list[str] = []
+    ignored_out: list[str] = []
+    candidates: list[str] = []
+    seen_files: set[str] = set()
+
+    for cleaned in cleaned_paths:
+        candidate = Path(cleaned)
+        if not candidate.exists():
+            ignored_out.append(cleaned)
+            continue
+        if candidate.is_dir():
+            children = sorted(
+                (
+                    child
+                    for child in candidate.iterdir()
+                    if child.is_file() and child.suffix.lower() in _CNB_SPREADSHEET_EXTS
+                ),
+                key=lambda p: p.name.lower(),
+            )
+            if not children:
+                ignored_out.append(cleaned)
+                continue
+            for child in children:
+                norm_child = os.path.normpath(str(child))
+                if norm_child not in seen_files:
+                    seen_files.add(norm_child)
+                    candidates.append(norm_child)
+            continue
+        if candidate.suffix.lower() in _CNB_SPREADSHEET_EXTS:
+            if cleaned not in seen_files:
+                seen_files.add(cleaned)
+                candidates.append(cleaned)
+        else:
+            ignored_out.append(cleaned)
+
+    role_buckets: dict[str, list[str]] = {
+        "c12": cnb_c12_out,
+        "d02": cnb_d02_out,
+        "batch": cnb_batch_out,
+        "bank": cnb_bank_out,
+        "payroll": cnb_payroll_out,
+    }
+    for file_str in candidates:
+        role = _classify_cnb_filename(Path(file_str).stem)
+        if role is not None:
+            role_buckets[role].append(file_str)
+        else:
+            unclassified_out.append(file_str)
+
+    fallback_used = False
+    if len(unclassified_out) == 1 and not cnb_payroll_out and not cnb_payroll_filled:
+        cnb_payroll_out.append(unclassified_out.pop())
+        fallback_used = True
+
+    return ClassifiedPaths(
+        cnb_payroll_paths=tuple(cnb_payroll_out),
+        cnb_c12_paths=tuple(cnb_c12_out),
+        cnb_d02_paths=tuple(cnb_d02_out),
+        cnb_batch_paths=tuple(cnb_batch_out),
+        cnb_bank_paths=tuple(cnb_bank_out),
+        cnb_payroll_fallback=fallback_used,
+        cnb_unclassified_paths=tuple(unclassified_out),
+        ignored_paths=tuple(ignored_out),
+    )
+
+
+def _classify_tab_export(cleaned_paths: Sequence[str]) -> ClassifiedPaths:
+    xml_dirs: list[str] = []
+    loose_xmls: list[str] = []
+    xml_zips: list[str] = []
+    export_json_out: list[str] = []
+    ignored_out: list[str] = []
+
+    for cleaned in cleaned_paths:
+        candidate = Path(cleaned)
+        if not candidate.exists():
+            ignored_out.append(cleaned)
+            continue
+        if candidate.is_dir():
+            xml_dirs.append(cleaned)
+            continue
+        suffix = candidate.suffix.lower()
+        name_low = candidate.name.lower()
+        if suffix == ".xml":
+            loose_xmls.append(cleaned)
+        elif suffix == ".zip":
+            xml_zips.append(cleaned)
+        elif suffix == ".json":
+            if name_low in _EXCLUDED_EXPORT_JSON_NAMES:
+                ignored_out.append(cleaned)
+            else:
+                export_json_out.append(cleaned)
+        else:
+            ignored_out.append(cleaned)
+
+    if len(loose_xmls) >= 2 and len({Path(p).parent for p in loose_xmls}) == 1:
+        collapsed_xmls = [os.path.normpath(str(Path(loose_xmls[0]).parent))]
+    else:
+        collapsed_xmls = loose_xmls
+
+    xml_out = list(dict.fromkeys([*xml_dirs, *collapsed_xmls, *xml_zips]))
+    return ClassifiedPaths(
+        xml_paths=tuple(xml_out),
+        export_bank_json_paths=tuple(export_json_out),
+        ignored_paths=tuple(ignored_out),
+    )
+
+
+def classify_dropped_paths(
+    paths: Sequence[str | Path],
+    *,
+    active_tab: int = 0,
+    cnb_payroll_filled: bool = False,
+) -> ClassifiedPaths:
+    """Classify dropped or CLI-supplied paths according to the active desktop GUI tab."""
+    cleaned_paths: list[str] = []
+    seen: set[str] = set()
+    for raw in paths:
+        cleaned = _clean_drop_path(raw)
+        if not cleaned or cleaned in seen:
+            continue
+        seen.add(cleaned)
+        cleaned_paths.append(cleaned)
+
+    if active_tab == 1:
+        return _classify_tab_cnb(cleaned_paths, cnb_payroll_filled=cnb_payroll_filled)
+    if active_tab == 2:
+        return _classify_tab_export(cleaned_paths)
+
     xml_out: list[str] = []
     excel_out: list[str] = []
     bank_out: list[str] = []
     review_out: list[str] = []
     ignored_out: list[str] = []
-    seen: set[str] = set()
 
-    for raw in paths:
-        cleaned = str(raw).strip().strip('"').strip("'")
-        if not cleaned or cleaned in seen:
-            continue
-        seen.add(cleaned)
+    for cleaned in cleaned_paths:
         candidate = Path(cleaned)
         if not candidate.exists():
             ignored_out.append(cleaned)
@@ -285,6 +498,8 @@ class UiController:
                 return self._run_recon(request)
             if request.action == JobAction.APPLY_REVIEW:
                 return self._run_apply_review(request)
+            if request.action == JobAction.SHADOW_CNB:
+                return self._run_shadow_cnb(request)
             return self._run_shadow(request)
         except JobProtocolError as exc:
             return JobResult(
@@ -782,6 +997,82 @@ class UiController:
             message_vi=msg_vi,
         )
 
+    def _run_shadow_cnb(self, request: JobRequest) -> JobResult:
+        from vn_invoice_mcp.cnb.models import CnBConfig
+        from vn_invoice_mcp.shadow.gen_cnb import generate_shadow_cnb_bundle
+
+        if not request.out_dir:
+            raise JobProtocolError(
+                EXIT_USAGE,
+                "Vui lòng chọn thư mục xuất dữ liệu mẫu C&B.",
+            )
+        region_val = cast(
+            Literal[1, 2, 3, 4], request.region if request.region in (1, 2, 3, 4) else 1
+        )
+        effective_period = "2026-08"
+        if request.period:
+            cand_period = request.period.strip()
+            try:
+                cfg_probe = CnBConfig(period=cand_period, region=region_val)
+                _, _, cap_findings = cfg_probe.resolve_caps()
+                if not cap_findings:
+                    effective_period = cand_period
+            except Exception:
+                effective_period = "2026-08"
+
+        resolved_out = resolve_out_dir(
+            Path(request.out_dir),
+            expected_files=[
+                "payroll.xlsx",
+                "c12_ts.xlsx",
+                "d02_lt.xlsx",
+                "batch_payroll.xlsx",
+                "payroll_bank.csv",
+                "shadow.manifest.json",
+                "ground_truth.json",
+            ],
+            overwrite=request.overwrite,
+            clock_fn=self._clock_fn,
+        )
+        bundle = generate_shadow_cnb_bundle(
+            resolved_out,
+            period=effective_period,
+            region=region_val,
+            seed=request.shadow_seed,
+            include_anomalies=True,
+        )
+        payroll_s = os.path.normpath(str(bundle.payroll_path))
+        c12_s = os.path.normpath(str(bundle.c12_path))
+        d02_s = os.path.normpath(str(bundle.d02_path))
+        batch_s = os.path.normpath(str(bundle.batch_payroll_path))
+        bank_s = os.path.normpath(str(bundle.bank_statement_path))
+        out_dir_s = os.path.normpath(str(bundle.out_dir))
+        suggested_out = suggest_output_dir(bundle.out_dir, kind="cnb")
+        msg_vi = (
+            f"Đã sinh bộ mẫu C&B kỳ {bundle.period} ({bundle.employee_count} nhân sự) "
+            f"tại {out_dir_s}."
+        )
+        return JobResult(
+            ok=True,
+            exit_code=EXIT_OK,
+            action=JobAction.SHADOW_CNB.value,
+            summary={
+                "period": bundle.period,
+                "region": bundle.region,
+                "employee_count": bundle.employee_count,
+                "seed": request.shadow_seed,
+                "manifest_sha256": bundle.manifest_sha256,
+                "payroll_path": payroll_s,
+                "c12_path": c12_s,
+                "d02_path": d02_s,
+                "batch_payroll_path": batch_s,
+                "bank_statement_path": bank_s,
+                "suggested_out_dir": suggested_out,
+            },
+            output_paths=(payroll_s, c12_s, d02_s, batch_s, bank_s),
+            message_vi=msg_vi,
+        )
+
     def _run_recon_cnb(self, request: JobRequest) -> JobResult:
         from decimal import InvalidOperation
         from typing import Literal, cast
@@ -1006,4 +1297,5 @@ __all__ = [
     "UiResultEvent",
     "classify_dropped_paths",
     "load_builtin_profile",
+    "suggest_output_dir",
 ]

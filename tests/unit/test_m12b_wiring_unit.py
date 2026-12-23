@@ -86,10 +86,10 @@ class _FakeDialogs:
         self.errors: list[tuple[str, str]] = []
         self.infos: list[tuple[str, str]] = []
 
-    def ask_directory(self, title: str) -> str:
+    def ask_directory(self, title: str, *, initialdir: str | None = None) -> str:
         return self.dir_val
 
-    def ask_open_file(self, title: str, filetypes: Any) -> str:
+    def ask_open_file(self, title: str, filetypes: Any, *, initialdir: str | None = None) -> str:
         return self.file_val
 
     def show_info(self, title: str, message: str) -> None:

@@ -216,5 +216,13 @@ def test_vat_schedule_formula_injection_and_cell_ref_formulas(tmp_path: Path) ->
                 assert "HYPERLINK" not in formula
                 assert payload_eq not in formula
                 assert '"' not in formula
+
+        # Excel polish: freeze_panes, non-wrapping title, compact column A/B widths
+        assert ws_list.freeze_panes == "A2"
+        assert wb["Kiem_Tra_TTKDTM"].freeze_panes == "A2"
+        assert not ws_sum["A1"].alignment.wrap_text
+        assert ws_sum["B1"].value is None
+        assert not ws_sum["B3"].alignment.wrap_text
+        assert (ws_sum.column_dimensions["B"].width or 0) <= 20
     finally:
         wb.close()

@@ -265,3 +265,83 @@ def test_misa_and_fast_formula_injection_sanitization(tmp_path: Path) -> None:
                     assert str(ws.cell(row=3, column=15).value) == malicious_rate_2.upper()
             finally:
                 wb.close()
+
+
+@pytest.mark.unit
+def test_misa_fast_excel_polish_qty_format_guide_ints_freeze_and_autosize(tmp_path: Path) -> None:
+    """Verify integer vs decimal qty format (no trailing dot), int guide counts, freeze, title."""
+    inv = Invoice(
+        file="polish.xml",
+        template_code="1",
+        series="1C26TAA",
+        number="000777",
+        issue_date=date(2026, 8, 25),
+        currency="USD",
+        fx_rate=Decimal("25450.5"),
+        seller=Party(name="NCC Polish", tax_code="9901234561"),
+        lines=(
+            LineItem(
+                line_no=1,
+                nature=LineNature.NORMAL,
+                code="INT01",
+                description="Hàng nguyên",
+                unit="Cái",
+                quantity=Decimal("2"),
+                unit_price=Decimal("100"),
+                amount=Decimal("200"),
+                tax_rate_raw="10%",
+                tax_rate=Decimal("0.10"),
+                tax_category=TaxCategory.RATE,
+            ),
+            LineItem(
+                line_no=2,
+                nature=LineNature.NORMAL,
+                code="DEC02",
+                description="Hàng lẻ",
+                unit="Kg",
+                quantity=Decimal("1.25"),
+                unit_price=Decimal("100"),
+                amount=Decimal("125"),
+                tax_rate_raw="10%",
+                tax_rate=Decimal("0.10"),
+                tax_category=TaxCategory.RATE,
+            ),
+        ),
+        total_before_tax=Decimal("325"),
+        total_tax=Decimal("33"),
+        total_payable=Decimal("358"),
+        content_hash="pol1",
+    )
+
+    for fn, sheet_name, fname in (
+        (export_misa_xlsx, "MISA_Import", "misa_polish.xlsx"),
+        (export_fast_xlsx, "FAST_Import", "fast_polish.xlsx"),
+    ):
+        out_p = tmp_path / fname
+        fn([inv], out_p, granularity="line")
+        wb = openpyxl.load_workbook(out_p, data_only=False)
+        try:
+            ws = wb[sheet_name]
+            assert ws.freeze_panes == "A2"
+            # Integer quantity: int(2) with "#,##0" (no trailing dot)
+            c_int = ws.cell(row=2, column=12)
+            assert isinstance(c_int.value, int) and c_int.value == 2
+            assert c_int.number_format == "#,##0"
+            # Fractional quantity: numeric with "#,##0.####"
+            c_dec = ws.cell(row=3, column=12)
+            assert c_dec.number_format == "#,##0.####"
+            # Fractional fx_rate: "#,##0.####"
+            assert ws.cell(row=2, column=8).number_format == "#,##0.####"
+
+            ws_g = wb["Huong_Dan_Import"]
+            assert not ws_g["A1"].alignment.wrap_text
+            assert ws_g["B1"].value is None
+            assert isinstance(ws_g["B8"].value, int) and ws_g["B8"].value == 1
+            assert ws_g["B8"].number_format == "#,##0"
+            assert isinstance(ws_g["B9"].value, int) and ws_g["B9"].value == 2
+            assert ws_g["B9"].number_format == "#,##0"
+            assert not ws_g["B10"].alignment.wrap_text
+            # Column B width is not bloated to 48 by the long Lưu ý note
+            assert (ws_g.column_dimensions["B"].width or 0) < 40
+        finally:
+            wb.close()

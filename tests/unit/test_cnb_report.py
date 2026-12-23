@@ -71,10 +71,23 @@ def test_cnb_reports_all_four_formats_formulas_sanitization_and_determinism(tmp_
             "Canh_Bao",
         ]
         ws_sum = wb["Tong_Hop"]
+        assert not ws_sum["A1"].alignment.wrap_text
+        assert ws_sum["B1"].value is None
+        assert not ws_sum["B4"].alignment.wrap_text
+        assert ws_sum["B6"].value == "50,600,000 / 106,200,000"
+        assert (ws_sum.column_dimensions["B"].width or 0) < 40
         assert str(ws_sum["B9"].value).startswith("=COUNTIF('Tang1_DonVi_BHXH'!")
         assert str(ws_sum["C10"].value).startswith("=COUNTIF('Tang2_NhanSu_BHXH'!")
         assert str(ws_sum["D11"].value).startswith("=COUNTIF('Chi_Luong_NganHang'!")
         assert str(ws_sum["B12"].value) == "=SUM(B9:B11)"
+
+        for detail_sheet in (
+            "Tang1_DonVi_BHXH",
+            "Tang2_NhanSu_BHXH",
+            "Chi_Luong_NganHang",
+            "Canh_Bao",
+        ):
+            assert wb[detail_sheet].freeze_panes == "A2"
 
         ws_t2 = wb["Tang2_NhanSu_BHXH"]
         names_t2 = [

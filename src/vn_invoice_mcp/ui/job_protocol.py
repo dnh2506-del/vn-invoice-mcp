@@ -85,6 +85,7 @@ class JobAction(StrEnum):
     EXPORT_ACCOUNTING = "export_accounting"
     APPLY_REVIEW = "apply_review"
     SHADOW = "shadow"
+    SHADOW_CNB = "shadow_cnb"
 
 
 class JobProtocolError(Exception):
@@ -330,7 +331,8 @@ def read_job_request(job_path: Path) -> JobRequest:
         raise JobProtocolError(
             EXIT_USAGE,
             "Hành động không hợp lệ. Chỉ chấp nhận: "
-            "audit, recon, recon_3way, recon_cnb, export_accounting, apply_review, shadow.",
+            "audit, recon, recon_3way, recon_cnb, export_accounting, "
+            "apply_review, shadow, shadow_cnb.",
         ) from exc
 
     profile_raw = parsed.get("profile_name", "auto")

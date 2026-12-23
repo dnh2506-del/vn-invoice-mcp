@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.1] - 2026-12-23
+
+GUI UX & Excel output polish patch release (zero changes to core `einvoice`, `recon`, `bank`, `cnb/engine.py`, or `mcp_server/field_policy.py` logic; `1071 passed, 3 skipped`, `95.66%` branch coverage).
+
+### Added
+- **Tab-Aware Drag & Drop (`ui/controller.py`, `ui/tk_app.py`):** Pure `classify_dropped_paths(..., active_tab=...)` wired to `notebook.index("current")`: Tab 0 preserves 100% M11/M12A behavior; Tab 1 (C&B/BHXH) accepts single/multi files or depth-1 folder scan sorted by name with diacritic-insensitive priority (`c12`/`thong_bao` -> `d02`/`roster` -> `batch`/`chi_luong`/`uy_nhiem`/`unc`/`disburse` -> `bank`/`sao_ke`/`saoke`/`statement`/`vcb`/`tcb`/`mb`/`acb`/`bidv` -> `payroll`/`bang_luong`/`bangluong`/`luong`/`salary`) plus safe fallback to empty Payroll only (never overwriting C12/D02); Tab 2 (Accounting Export) collapses multi-XML from the same folder to its parent directory and filters out `shadow.manifest.json`/`profile.json`/`ground_truth.json`.
+- **Utility Buttons & `Sinh mẫu C&B` (`ui/job_protocol.py`, `ui/controller.py`, `ui/tk_app.py`):** Added `JobAction.SHADOW_CNB` background worker generating the 5-file synthetic C&B bundle (using valid Tab 2 `period`, falling back to `2026-08`) and auto-filling all 5 inputs + sibling `out_cnb`, added `Mở báo cáo` + `Xóa ô` across all 3 tabs, and balanced button rows (`minsize(920, 560)`).
+- **Windows Path Normalization & Shared Browse Memory (`ui/controller.py`, `ui/tk_app.py`):** Added `suggest_output_dir` (`out_cnb`/`out_export` avoiding polluting input folders), normalized every GUI path and `initialdir` via `os.path.normpath`, added window-wide `_last_browse_dir` with nearest-existing-directory fallback, reset `Xanh / Vàng / Đỏ` to `0 / 0 / 0` after `export_accounting` / `Xóa ô`, and logged full `.xlsx` report paths.
+
+### Fixed
+- **MISA/Fast Excel Formatting (`exporters/misa_fast.py`):** Pure-`Decimal` integer check (`qty == qty.to_integral_value()`) writes integer quantities as `int` with `"#,##0"` (eliminating trailing dot `2.`) and fractional values as `Decimal` with `"#,##0.####"`; `Huong_Dan_Import` writes `Số hóa đơn` and `Số dòng dữ liệu` as pure `int` (`"#,##0"`) eliminating green triangle warnings.
+- **C&B & VAT Schedule Excel Polish (`cnb/report_cnb.py`, `exporters/vat_schedule.py`, `exporters/misa_fast.py`):** Formatted `Tong_Hop!B6` BHXH/BHTN caps with thousands commas (`50,600,000 / 106,200,000`), set `wrap_text=False` on `A1` titles and long legal/note/hash cells and excluded them from `_autosize` so titles never clip and column A/B widths stay compact, and verified `freeze_panes = "A2"` across all 8 detail sheets.
+
 ## [0.3.0] - 2026-12-23
 
 Completes Milestones M12A (Bank Statement Engine & 3-Way Matching) and M12B (C&B/BHXH 2-Tier Reconciliation, Accounting Exporters for MISA/Fast/VAT Schedule, 11-tool MCP Server, and Desktop GUI tabs).

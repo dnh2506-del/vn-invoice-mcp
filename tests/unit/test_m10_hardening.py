@@ -103,7 +103,7 @@ def test_pyproject_version_and_packaging_metadata() -> None:
     """Verify version sync, mcp pin, Python classifiers, urls, force-include, and fail_under."""
     data = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     project = data["project"]
-    assert project["version"] == vn_invoice_mcp.__version__ == "0.3.0"
+    assert project["version"] == vn_invoice_mcp.__version__ == "0.3.1"
     assert project["requires-python"] == ">=3.11"
     assert project["readme"] == "README.md"
     assert project["license"] == {"text": "MIT"}
@@ -217,7 +217,7 @@ def test_verify_wheel_archive_inspection_rules(tmp_path: Path) -> None:
     """`scripts/verify_wheel.py` validates wheel/sdist profiles and rejects forbidden entries."""
     vw = _load_verify_wheel()
 
-    good_whl = tmp_path / "vn_invoice_mcp-0.3.0-py3-none-any.whl"
+    good_whl = tmp_path / "vn_invoice_mcp-0.3.1-py3-none-any.whl"
     with zipfile.ZipFile(good_whl, "w") as zf:
         zf.writestr("vn_invoice_mcp/__init__.py", "")
         zf.writestr("vn_invoice_mcp/py.typed", "")
@@ -249,7 +249,7 @@ def test_verify_wheel_archive_inspection_rules(tmp_path: Path) -> None:
     assert any(".coverage" in e for e in whl_errs)
     assert any(".env" in e for e in whl_errs)
 
-    good_sdist = tmp_path / "vn_invoice_mcp-0.3.0.tar.gz"
+    good_sdist = tmp_path / "vn_invoice_mcp-0.3.1.tar.gz"
     with tarfile.open(good_sdist, "w:gz") as tf:
         for rel in (
             "pyproject.toml",

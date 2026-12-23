@@ -29,7 +29,8 @@ _FILL_HEADER = PatternFill(start_color="1F4E78", end_color="1F4E78", fill_type="
 _FONT_HEADER = Font(bold=True, color="FFFFFF")
 _FONT_TITLE = Font(bold=True, size=12, color="1F4E78")
 _MONEY_FMT = "#,##0"
-_QTY_FMT = "#,##0.##"
+_QTY_INT_FMT = "#,##0"
+_QTY_DEC_FMT = "#,##0.####"
 _KHAC_RE = re.compile(r"^KHAC[:\s]*(\d+(?:[.,]\d+)?)%?$", re.IGNORECASE)
 
 
@@ -116,11 +117,18 @@ def _style_header(ws: Worksheet, headers: Sequence[str]) -> None:
         cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
 
 
-def _autosize(ws: Worksheet, col_count: int) -> None:
+def _autosize(
+    ws: Worksheet,
+    col_count: int,
+    *,
+    skip_cells: frozenset[tuple[int, int]] = frozenset(),
+) -> None:
     for c_idx in range(1, col_count + 1):
         letter = get_column_letter(c_idx)
         max_len = 12
         for r_idx in range(1, min(ws.max_row + 1, 200)):
+            if (r_idx, c_idx) in skip_cells:
+                continue
             v = ws.cell(row=r_idx, column=c_idx).value
             if v is not None:
                 max_len = max(max_len, min(len(str(v)) + 4, 48))
@@ -136,14 +144,15 @@ def _write_guide_sheet(
 ) -> None:
     ws["A1"] = f"HƯỚNG DẪN IMPORT {'MISA (AMIS/SME)' if target == 'misa' else 'FAST ACCOUNTING'}"
     ws["A1"].font = _FONT_TITLE
-    rows = [
+    ws["A1"].alignment = Alignment(horizontal="left", vertical="center", wrap_text=False)
+    rows: list[tuple[str, str | int]] = [
         ("Hệ thống đích", target.upper()),
         ("Độ chi tiết (granularity)", cfg.granularity),
         ("verification_status", cfg.verification_status),
         ("Định dạng ngày", "dd/MM/yyyy (dạng Text '@')"),
         ("Cột mã (MST/Số HĐ/Ký hiệu/Mẫu/Mã hàng/Mã thuế)", "Text ('@') bảo toàn số 0 đầu"),
-        ("Số hóa đơn", str(inv_count)),
-        ("Số dòng dữ liệu", str(row_count)),
+        ("Số hóa đơn", inv_count),
+        ("Số dòng dữ liệu", row_count),
         (
             "Lưu ý",
             "Template mặc định gắn PENDING_REAL_SAMPLE; vui lòng đối chiếu mapping cột "
@@ -152,8 +161,12 @@ def _write_guide_sheet(
     ]
     for r_idx, (k, v) in enumerate(rows, start=3):
         ws.cell(row=r_idx, column=1, value=k).font = Font(bold=True)
-        ws.cell(row=r_idx, column=2, value=v)
-    _autosize(ws, 2)
+        val_cell = ws.cell(row=r_idx, column=2, value=v)
+        if isinstance(v, int):
+            val_cell.number_format = _MONEY_FMT
+        elif k == "Lưu ý":
+            val_cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=False)
+    _autosize(ws, 2, skip_cells=frozenset({(1, 1), (10, 2)}))
 
 
 def _sort_invoices(invoices: Sequence[Invoice]) -> list[Invoice]:
@@ -407,7 +420,7 @@ def export_accounting_xlsx(
                 elif c_idx in money_cols:
                     cell.number_format = _MONEY_FMT
                 elif c_idx in qty_cols:
-                    cell.number_format = _QTY_FMT
+                    cell.number_format = _QTY_INT_FMT if isinstance(cell_val, int) else _QTY_DEC_FMT
 
         ws_data.freeze_panes = "A2"
         _autosize(ws_data, len(headers))

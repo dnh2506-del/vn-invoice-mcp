@@ -67,6 +67,10 @@ def _num(val: Decimal) -> int | Decimal:
     return int(val) if val == val.to_integral_value() else val
 
 
+def _fmt_vnd(val: Decimal) -> str:
+    return f"{int(val):,}" if val == val.to_integral_value() else f"{val:,}"
+
+
 def _header(ws: Worksheet, titles: Sequence[str], row_idx: int = 1) -> None:
     for c_idx, text in enumerate(titles, start=1):
         cell = ws.cell(row=row_idx, column=c_idx, value=text)
@@ -75,11 +79,18 @@ def _header(ws: Worksheet, titles: Sequence[str], row_idx: int = 1) -> None:
         cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
 
 
-def _autosize(ws: Worksheet, col_count: int) -> None:
+def _autosize(
+    ws: Worksheet,
+    col_count: int,
+    *,
+    skip_cells: frozenset[tuple[int, int]] = frozenset(),
+) -> None:
     for c_idx in range(1, col_count + 1):
         letter = get_column_letter(c_idx)
         max_len = 12
         for r_idx in range(1, min(ws.max_row + 1, 200)):
+            if (r_idx, c_idx) in skip_cells:
+                continue
             val = ws.cell(row=r_idx, column=c_idx).value
             if val is not None:
                 text = str(val)
@@ -242,16 +253,18 @@ def _write_xlsx(result: CnBReconciliationResult, path: Path, *, created_at: str)
     s = result.summary
     ws_sum["A1"] = "BÁO CÁO ĐỐI SOÁT C&B / BHXH 2 TẦNG"
     ws_sum["A1"].font = _FONT_TITLE
+    ws_sum["A1"].alignment = Alignment(horizontal="left", vertical="center", wrap_text=False)
     ws_sum["A2"] = "Kỳ đối soát"
     ws_sum["B2"] = s.period
     ws_sum["A3"] = "Ngày tạo"
     ws_sum["B3"] = _safe(created_at)
     ws_sum["A4"] = "SHA-256 đầu vào"
     ws_sum["B4"] = result.input_hash
+    ws_sum["B4"].alignment = Alignment(horizontal="left", vertical="center", wrap_text=False)
     ws_sum["A5"] = "Chế độ chi lương"
     ws_sum["B5"] = s.disbursement_mode
     ws_sum["A6"] = "Trần BHXH / BHTN (VND)"
-    ws_sum["B6"] = f"{s.bhxh_cap_vnd} / {s.bhtn_cap_vnd}"
+    ws_sum["B6"] = f"{_fmt_vnd(s.bhxh_cap_vnd)} / {_fmt_vnd(s.bhtn_cap_vnd)}"
 
     _header(ws_sum, ("Nhóm kiểm tra", "Xanh", "Vàng", "Đỏ"), 8)
     t1_q = _q("Tang1_DonVi_BHXH")
@@ -284,7 +297,7 @@ def _write_xlsx(result: CnBReconciliationResult, path: Path, *, created_at: str)
     for c_idx in (2, 3, 4):
         col_let = get_column_letter(c_idx)
         ws_sum.cell(row=12, column=c_idx, value=f"=SUM({col_let}9:{col_let}11)").font = _FONT_BOLD
-    _autosize(ws_sum, 4)
+    _autosize(ws_sum, 4, skip_cells=frozenset({(1, 1), (4, 2)}))
 
     save_workbook_deterministic(wb, path)
 

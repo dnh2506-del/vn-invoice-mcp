@@ -2,7 +2,7 @@
 
 > Bộ công cụ đọc hóa đơn điện tử Việt Nam (XML/ZIP), kiểm toán toán học chuẩn `Decimal`, đối soát mờ 3 tầng (XML ↔ Excel / Excel ↔ Excel), sinh dữ liệu giả bảo toàn quyền riêng tư (Shadow), chạy qua giao diện Desktop offline (`vninv gui`), Excel Add-in, CLI (`vninv`) và MCP Server cục bộ (`stdio`).
 
-**v0.3.0 · 100% chạy cục bộ · Lõi tính toán xác định (0 token AI) · `Decimal`-only · `1067 passed, 3 skipped` · `95.67%` branch coverage**
+**v0.3.1 · 100% chạy cục bộ · Lõi tính toán xác định (0 token AI) · `Decimal`-only · `1071 passed, 3 skipped` · `95.66%` branch coverage**
 
 ---
 
@@ -13,7 +13,7 @@
 3. **Bank Statement Engine & 3-Way Matching (`bank/`, `profiles/bank/`):** Đọc sao kê đa định dạng (`.xlsx`, `.csv`, HTML-`.xls`, từ chối rõ ràng BIFF8/OLE2 `.xls` & `.xlsx` có mật khẩu) với 5 profile ngân hàng đóng gói sẵn (`vcb`, `tcb`, `mb`, `acb`, `bidv`, gắn `PENDING_REAL_SAMPLE`), chống HTML bomb/DoS, phân tích diễn giải chuyển khoản tiếng Việt (`memo_parser.py`), đối soát 3 chiều bất biến hoán vị **XML ↔ Sổ công nợ ↔ Sao kê** (1-1, gộp N-1, nhiều đợt 1-N, phát hiện chi trùng, tách riêng **Phí ngân hàng** & **Ngược chiều / Lãi**), xuất đủ 4 định dạng báo cáo (`xlsx`/`csv`/`json`/`md`).
 4. **C&B / BHXH 2-Tier Reconciler & Accounting Exporters (`cnb/`, `profiles/cnb/`, `exporters/`):** Đối soát C&B bất biến hoán vị 2 tầng (**Bảng lương ↔ C12-TS / D02-LT ↔ Batch / Sao kê NH**), trần BHXH/BHTN tự động theo kỳ (`2026-01..2026-06`, `2026-07+`, `2027-01+` theo NĐ 293/2025 & NĐ 399/2026; kỳ trước `2026-01` bắt buộc override), 4 profile YAML (`PENDING_REAL_SAMPLE`), xuất mẫu **MISA (AMIS/SME)**, **Fast Accounting** và bảng kê đối chiếu thuế GTGT đầu vào (`vat-schedule`, ngưỡng `5_000_000` VND theo NĐ 181/2025 cộng dồn cùng người bán/ngày chỉ đánh dấu *"Cần kiểm tra"*, không sinh XML HTKK giả).
 5. **Privacy Shadow Generator (`shadow/`):** Tách 2 pha (`profile` chỉ lưu thống kê với k-anonymity và Laplace DP tùy chọn -> `generate` dữ liệu giả XML/Excel/SQL/sao kê ngân hàng/`three-way`/`cnb`), kiểm định độ trung thực (`verify fidelity`) và chống rò rỉ dữ liệu thật (`verify leak`, gồm cả canary STK ngân hàng & mã số BHXH/CCCD).
-6. **CLI, Offline Desktop GUI, Excel Add-in & Local MCP Server (`cli/`, `ui/`, `addin/`, `mcp_server/`):** Giao diện `vninv` cho kế toán/HCNS (gồm `recon-3way`, `recon-cnb`, `export-accounting`), giao diện Desktop offline 3 tab (`vninv gui`, stdlib Tkinter + Win32 kéo-thả native + hỗ trợ `RECON_3WAY`, `RECON_CNB`, `EXPORT_ACCOUNTING`, 0 mở port), shortcut Desktop/SendTo `.lnk` không nháy CMD (`vninv desktop`), Excel Add-in (`addin/VnInvRibbon.bas` ASCII+CRLF + `customUI14.xml` + `vninv excel-addin`), và MCP server cục bộ qua `stdio` (**11 tools**: 6 chỉ đọc + 5 có thể ghi gồm `reconcile_three_way`, `reconcile_cnb_payroll`, `export_accounting_sheet`; 3 resources; 2 prompt templates), sandbox `--roots` fail-closed, mặc định `--redact strict`, `--shadow-only`, `--read-only`, và chống indirect prompt injection.
+6. **CLI, Offline Desktop GUI, Excel Add-in & Local MCP Server (`cli/`, `ui/`, `addin/`, `mcp_server/`):** Giao diện `vninv` cho kế toán/HCNS (gồm `recon-3way`, `recon-cnb`, `export-accounting`), giao diện Desktop offline 3 tab (`vninv gui`, stdlib Tkinter + kéo-thả Win32 thông minh theo từng tab, nhớ thư mục `Browse...` chung, nút `Sinh mẫu C&B` / `Mở báo cáo` / `Xóa ô` trên cả 3 tab, hỗ trợ `RECON_3WAY`, `RECON_CNB`, `EXPORT_ACCOUNTING`, `SHADOW_CNB`, 0 mở port), shortcut Desktop/SendTo `.lnk` không nháy CMD (`vninv desktop`), Excel Add-in (`addin/VnInvRibbon.bas` ASCII+CRLF + `customUI14.xml` + `vninv excel-addin`), và MCP server cục bộ qua `stdio` (**11 tools**: 6 chỉ đọc + 5 có thể ghi gồm `reconcile_three_way`, `reconcile_cnb_payroll`, `export_accounting_sheet`; 3 resources; 2 prompt templates), sandbox `--roots` fail-closed, mặc định `--redact strict`, `--shadow-only`, `--read-only`, và chống indirect prompt injection.
 
 ---
 
@@ -115,9 +115,9 @@ Mã thoát: `0` thành công; `1` có finding/rò rỉ vượt ngưỡng; `2` sa
 
 ---
 
-## Roadmap (Hậu `v0.3.0`)
+## Roadmap (Hậu `v0.3.1`)
 
-Các hạng mục sau **không** thuộc phạm vi `v0.3.0` (M0–M12B):
+Các hạng mục sau **không** thuộc phạm vi `v0.3.1` (M0–M12B + UX/Excel polish):
 - `sql-shadow-mcp`
 - `ZeroQuota-Judge`
 
