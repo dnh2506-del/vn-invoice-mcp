@@ -190,7 +190,7 @@ def _collect_rows(
         tpl = _safe_str(inv.template_code)
         ser = _safe_str(inv.series)
         num = _safe_str(inv.number)
-        curr = (inv.currency or "VND").strip().upper()
+        curr = _safe_str((inv.currency or "VND").strip().upper())
         fx = inv.fx_rate if inv.fx_rate is not None else Decimal("1")
         has_neg = (inv.total_payable is not None and inv.total_payable < _ZERO) or (
             inv.total_before_tax is not None and inv.total_before_tax < _ZERO
@@ -237,7 +237,7 @@ def _collect_rows(
                     "quantity": Decimal("1"),
                     "unit_price": before,
                     "amount": before,
-                    "tax_code": t_code,
+                    "tax_code": _safe_str(t_code),
                     "tax_amount": tax,
                     "total_payable": pay,
                     "note": _safe_str(inv.related_invoice.note if inv.related_invoice else ""),
@@ -290,7 +290,7 @@ def _collect_rows(
                     "quantity": qty,
                     "unit_price": price,
                     "amount": amt,
-                    "tax_code": t_code,
+                    "tax_code": _safe_str(t_code),
                     "tax_amount": tax_amt,
                     "total_payable": line_tot,
                     "note": line.nature.value,

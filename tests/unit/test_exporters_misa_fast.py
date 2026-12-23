@@ -196,3 +196,72 @@ def test_misa_and_fast_exporters_line_and_invoice_granularity(tmp_path: Path) ->
     res_e = export_accounting_xlsx([], empty_path)
     assert res_e.invoice_count == 0
     assert res_e.findings[0].code == "EXP001_EMPTY_INVOICE_LIST"
+
+
+@pytest.mark.unit
+def test_misa_and_fast_formula_injection_sanitization(tmp_path: Path) -> None:
+    """Ensure untrusted `<DVTTe>` and fallback `<TSuat>` are sanitized against formula injection."""
+    malicious_rate_1 = "=1+1"
+    malicious_rate_2 = '10%"+HYPERLINK("http://evil","x")+"'
+    malicious_currency = "=CMD|' /C calc'!A0"
+    inv_line = Invoice(
+        file="fi_line.xml",
+        template_code="1",
+        series="1C26TAA",
+        number="000901",
+        issue_date=date(2026, 8, 20),
+        currency=malicious_currency,
+        fx_rate=Decimal("1"),
+        seller=Party(name="NCC Test", tax_code="9901234561"),
+        lines=(
+            LineItem(
+                line_no=1,
+                nature=LineNature.NORMAL,
+                code="SP01",
+                description="Item 1",
+                quantity=Decimal("1"),
+                unit_price=Decimal("1000000"),
+                amount=Decimal("1000000"),
+                tax_rate_raw=malicious_rate_1,
+                tax_category=TaxCategory.UNKNOWN,
+            ),
+            LineItem(
+                line_no=2,
+                nature=LineNature.NORMAL,
+                code="SP02",
+                description="Item 2",
+                quantity=Decimal("1"),
+                unit_price=Decimal("2000000"),
+                amount=Decimal("2000000"),
+                tax_rate_raw=malicious_rate_2,
+                tax_category=TaxCategory.UNKNOWN,
+            ),
+        ),
+        tax_breakdown=(TaxBreakdown(rate_raw=malicious_rate_1),),
+        total_before_tax=Decimal("3000000"),
+        total_tax=Decimal("0"),
+        total_payable=Decimal("3000000"),
+        content_hash="fi1",
+    )
+
+    for target, fn, sheet_name in (
+        ("misa", export_misa_xlsx, "MISA_Import"),
+        ("fast", export_fast_xlsx, "FAST_Import"),
+    ):
+        for gran in ("line", "invoice"):
+            out_path = tmp_path / f"{target}_{gran}_fi.xlsx"
+            fn([inv_line], out_path, granularity=gran)
+            wb = openpyxl.load_workbook(out_path, data_only=False)
+            try:
+                ws = wb[sheet_name]
+                for row_idx in range(2, ws.max_row + 1):
+                    curr_val = str(ws.cell(row=row_idx, column=7).value)
+                    tax_val = str(ws.cell(row=row_idx, column=15).value)
+                    assert curr_val.startswith("'=CMD|")
+                    assert not curr_val.startswith("=")
+                    assert not tax_val.startswith("=")
+                assert str(ws.cell(row=2, column=15).value) == "'=1+1"
+                if gran == "line":
+                    assert str(ws.cell(row=3, column=15).value) == malicious_rate_2.upper()
+            finally:
+                wb.close()

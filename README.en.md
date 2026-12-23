@@ -2,7 +2,7 @@
 
 > Vietnam E-Invoice XML Parser, `Decimal`-Exact Math Auditor, 3-Tier Fuzzy Reconciler (XML ↔ Excel / Excel ↔ Excel), and Privacy-Preserving Shadow Data Generator — delivered via offline Desktop GUI (`vninv gui`), Excel Add-in, CLI (`vninv`), and a local `stdio` MCP Server.
 
-**v0.3.0 · 100% Local-First · Deterministic Core (0 AI Tokens in Math) · `Decimal`-Only · `1064 passed, 3 skipped` · `95.66%` branch coverage**
+**v0.3.0 · 100% Local-First · Deterministic Core (0 AI Tokens in Math) · `Decimal`-Only · `1067 passed, 3 skipped` · `95.67%` branch coverage**
 
 ---
 

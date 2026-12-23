@@ -6,11 +6,11 @@ import io
 import os
 import zipfile
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult, ToolAnnotations
@@ -47,6 +47,7 @@ from vn_invoice_mcp.mcp_server.runtime import Deadline, TempDirTracker, ToolRunt
 from vn_invoice_mcp.mcp_server.sandbox import (
     ALLOWED_READ_EXTENSIONS,
     commit_staging_dir,
+    commit_staging_file,
     inspect_zip_safety,
     list_read_files,
     make_staging_dir,
@@ -69,6 +70,7 @@ from vn_invoice_mcp.shadow.gen_sql import generate_sql_shadow
 from vn_invoice_mcp.shadow.profiler import DEFAULT_REFERENCE_DATE, profile_sources
 from vn_invoice_mcp.shadow.verify import verify_fidelity, verify_leak
 
+_T = TypeVar("_T")
 _YAML_EXTENSIONS: frozenset[str] = frozenset({".yaml", ".yml"})
 _SPREADSHEET_EXTENSIONS: frozenset[str] = frozenset({".xlsx", ".xlsm", ".xls", ".csv"})
 _ALLOWED_SEVERITIES: frozenset[str] = frozenset({"ERROR", "WARN", "INFO"})
@@ -140,6 +142,27 @@ def _read_source_bytes(
     if expected_sha is not None:
         return read_verified_bytes(path, expected_sha, max_file_bytes=max_file_bytes)
     return _read_bounded_file(path, max_file_bytes)
+
+
+def _read_with_optional_hash(
+    path: Path,
+    verified_hashes: Mapping[Path, str],
+    reader: Callable[[Path], _T],
+    *,
+    max_file_bytes: int,
+    error_code: McpErrorCode = McpErrorCode.E_SHADOW_ONLY,
+) -> _T:
+    """Wrap path-based loaders in `run_with_two_pass_hash` when a manifest SHA-256 is pinned."""
+    expected_sha = verified_hashes.get(path)
+    if expected_sha is not None:
+        return run_with_two_pass_hash(
+            path,
+            expected_sha,
+            reader,
+            max_file_bytes=max_file_bytes,
+            error_code=error_code,
+        )
+    return reader(path)
 
 
 def _expand_zip_xml_entries(
@@ -491,7 +514,7 @@ async def _invoke_tool(
 
 
 def register_tools(server: MCPServer[Any], state: McpServerState) -> None:
-    """Register all 8 SPEC §9.2 tools with explicit 4-boolean `ToolAnnotations`."""
+    """Register all 11 MCP tools (6 read-only, 5 writable) with 4-boolean `ToolAnnotations`."""
 
     @server.tool(
         name="parse_einvoice_dir",
@@ -793,9 +816,9 @@ def register_tools(server: MCPServer[Any], state: McpServerState) -> None:
     @server.tool(
         name="generate_shadow_data",
         description=(
-            "Generate synthetic privacy-safe shadow datasets (invoices, excel, sql, recon_pair) "
-            "from a sandboxed source into a new output directory. Disabled in --read-only and "
-            "--shadow-only modes."
+            "Generate synthetic privacy-safe shadow datasets (invoices, excel, sql, recon_pair, "
+            "bank, three_way) from a sandboxed source into a new output directory. Disabled in "
+            "--read-only and --shadow-only modes."
         ),
         annotations=_WRITABLE_ANNOTATIONS,
     )
@@ -1486,16 +1509,61 @@ def register_tools(server: MCPServer[Any], state: McpServerState) -> None:
                     raw_inputs.append(raw_p)
 
             verified = verify_sources_policy(raw_inputs, state.config)
-            payroll_res = load_payroll_sheet(verified.paths[idx_map["payroll"]])
-            c12_res = load_c12_summary(verified.paths[idx_map["c12"]]) if "c12" in idx_map else None
-            d02_res = load_d02_roster(verified.paths[idx_map["d02"]]) if "d02" in idx_map else None
+            hash_err = (
+                McpErrorCode.E_SHADOW_ONLY
+                if state.config.shadow_only
+                else McpErrorCode.E_REDACT_DENIED
+            )
+            payroll_res = _read_with_optional_hash(
+                verified.paths[idx_map["payroll"]],
+                verified.file_hashes,
+                load_payroll_sheet,
+                max_file_bytes=state.config.max_file_bytes,
+                error_code=hash_err,
+            )
+            c12_res = (
+                _read_with_optional_hash(
+                    verified.paths[idx_map["c12"]],
+                    verified.file_hashes,
+                    load_c12_summary,
+                    max_file_bytes=state.config.max_file_bytes,
+                    error_code=hash_err,
+                )
+                if "c12" in idx_map
+                else None
+            )
+            d02_res = (
+                _read_with_optional_hash(
+                    verified.paths[idx_map["d02"]],
+                    verified.file_hashes,
+                    load_d02_roster,
+                    max_file_bytes=state.config.max_file_bytes,
+                    error_code=hash_err,
+                )
+                if "d02" in idx_map
+                else None
+            )
             batch_res = (
-                load_batch_payroll(verified.paths[idx_map["batch_payroll"]])
+                _read_with_optional_hash(
+                    verified.paths[idx_map["batch_payroll"]],
+                    verified.file_hashes,
+                    load_batch_payroll,
+                    max_file_bytes=state.config.max_file_bytes,
+                    error_code=hash_err,
+                )
                 if "batch_payroll" in idx_map
                 else None
             )
             bank_stmt = (
-                load_bank_statement(verified.paths[idx_map["bank"]]) if "bank" in idx_map else None
+                _read_with_optional_hash(
+                    verified.paths[idx_map["bank"]],
+                    verified.file_hashes,
+                    load_bank_statement,
+                    max_file_bytes=state.config.max_file_bytes,
+                    error_code=hash_err,
+                )
+                if "bank" in idx_map
+                else None
             )
             deadline.check()
 
@@ -1637,19 +1705,26 @@ def register_tools(server: MCPServer[Any], state: McpServerState) -> None:
                 needs_manifest = state.config.shadow_only or (
                     state.config.redact_mode == "off" and not state.config.allow_data_leaves_machine
                 )
+                bank_json_hashes: dict[Path, str] = {}
+                bank_hash_err = (
+                    McpErrorCode.E_SHADOW_ONLY
+                    if state.config.shadow_only
+                    else McpErrorCode.E_REDACT_DENIED
+                )
                 if needs_manifest:
-                    err_code = (
-                        McpErrorCode.E_SHADOW_ONLY
-                        if state.config.shadow_only
-                        else McpErrorCode.E_REDACT_DENIED
-                    )
-                    verify_shadow_manifest(
+                    bank_json_hashes = verify_shadow_manifest(
                         resolved_bank_json,
                         bank_root,
                         max_file_bytes=state.config.max_file_bytes,
-                        error_code=err_code,
+                        error_code=bank_hash_err,
                     )
-                three_way_obj, json_err = load_three_way_result_json(resolved_bank_json)
+                three_way_obj, json_err = _read_with_optional_hash(
+                    resolved_bank_json,
+                    bank_json_hashes,
+                    load_three_way_result_json,
+                    max_file_bytes=state.config.max_file_bytes,
+                    error_code=bank_hash_err,
+                )
                 if json_err is not None:
                     raise McpToolError(
                         McpErrorCode.E_INPUT_UNREADABLE,
@@ -1690,8 +1765,7 @@ def register_tools(server: MCPServer[Any], state: McpServerState) -> None:
                     exp_res = export_accounting_xlsx(invoices, staged_xlsx, config=cfg)
                 deadline.check()
                 if out_is_xlsx_file:
-                    os.rename(staged_xlsx, out_target)
-                    staging.rmdir()
+                    commit_staging_file(staged_xlsx, out_target, staging)
                     tracker.mark_committed(staging)
                     out_path_str = str(out_target)
                 else:

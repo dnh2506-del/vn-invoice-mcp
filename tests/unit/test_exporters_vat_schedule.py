@@ -161,3 +161,60 @@ def test_vat_schedule_non_cash_boundaries_and_same_seller_same_day(tmp_path: Pat
     res_empty = export_vat_schedule_xlsx([], tmp_path / "vat_empty.xlsx")
     assert res_empty.invoice_count == 0
     assert res_empty.findings[0].code == "EXP001_EMPTY_INVOICE_LIST"
+
+
+@pytest.mark.unit
+def test_vat_schedule_formula_injection_and_cell_ref_formulas(tmp_path: Path) -> None:
+    """Ensure `<TSuat>` formula payloads are sanitized and `Tong_Hop_GTGT` uses `A{row}` refs."""
+    payload_eq = "=1+1"
+    payload_quote = '10%"+HYPERLINK("http://evil","x")+"'
+    invs = [
+        _inv("000101", "9901010101", date(2026, 8, 10), 1_000_000, tax_raw=payload_eq),
+        _inv(
+            "000102",
+            "9902020202",
+            date(2026, 8, 10),
+            2_000_000,
+            tax_raw=payload_eq,
+            with_breakdown=False,
+        ),
+        _inv("000103", "9903030303", date(2026, 8, 11), 3_000_000, tax_raw=payload_quote),
+    ]
+    out_path = tmp_path / "vat_fi.xlsx"
+    export_vat_schedule_xlsx(invs, out_path)
+
+    wb = openpyxl.load_workbook(out_path, data_only=False)
+    try:
+        ws_list = wb["Bang_Ke_Dau_Vao"]
+        list_groups = [
+            str(ws_list.cell(row=r, column=7).value) for r in range(2, ws_list.max_row + 1)
+        ]
+        assert list_groups.count("'=1+1") == 2
+        assert payload_quote.upper() in list_groups
+        for val in list_groups:
+            assert not val.startswith("=")
+
+        ws_sum = wb["Tong_Hop_GTGT"]
+        # Only 2 unique groups (rows 6 and 7), matching Bang_Ke_Dau_Vao!G 1-1 without duplicates
+        sum_groups = [str(ws_sum.cell(row=r, column=1).value) for r in (6, 7)]
+        assert sorted(sum_groups) == sorted(["'=1+1", payload_quote.upper()])
+        assert ws_sum.cell(row=8, column=1).value == "Tổng cộng"
+
+        for r in (6, 7):
+            f_cnt = str(ws_sum.cell(row=r, column=2).value)
+            f_before = str(ws_sum.cell(row=r, column=3).value)
+            f_tax = str(ws_sum.cell(row=r, column=4).value)
+            assert f_cnt == f"=COUNTIF('Bang_Ke_Dau_Vao'!G2:G100000,A{r})"
+            assert (
+                f_before
+                == f"=SUMIF('Bang_Ke_Dau_Vao'!G2:G100000,A{r},'Bang_Ke_Dau_Vao'!H2:H100000)"
+            )
+            assert (
+                f_tax == f"=SUMIF('Bang_Ke_Dau_Vao'!G2:G100000,A{r},'Bang_Ke_Dau_Vao'!I2:I100000)"
+            )
+            for formula in (f_cnt, f_before, f_tax):
+                assert "HYPERLINK" not in formula
+                assert payload_eq not in formula
+                assert '"' not in formula
+    finally:
+        wb.close()

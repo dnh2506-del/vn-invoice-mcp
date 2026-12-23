@@ -2,7 +2,7 @@
 
 > Bộ công cụ đọc hóa đơn điện tử Việt Nam (XML/ZIP), kiểm toán toán học chuẩn `Decimal`, đối soát mờ 3 tầng (XML ↔ Excel / Excel ↔ Excel), sinh dữ liệu giả bảo toàn quyền riêng tư (Shadow), chạy qua giao diện Desktop offline (`vninv gui`), Excel Add-in, CLI (`vninv`) và MCP Server cục bộ (`stdio`).
 
-**v0.3.0 · 100% chạy cục bộ · Lõi tính toán xác định (0 token AI) · `Decimal`-only · `1064 passed, 3 skipped` · `95.66%` branch coverage**
+**v0.3.0 · 100% chạy cục bộ · Lõi tính toán xác định (0 token AI) · `Decimal`-only · `1067 passed, 3 skipped` · `95.67%` branch coverage**
 
 ---
 

@@ -634,6 +634,25 @@ async def test_mcp_cnb_and_export_tools_security_and_redaction(tmp_path: Path) -
     assert res_ef["invoice_count"] > 0
     assert out_file.is_file()
 
+    # Overwrite refusal when out_target .xlsx already exists
+    res_ef_exists = _call_json(
+        await srv_rw.call_tool(
+            "export_accounting_sheet",
+            {"xml_dir": str(pair.xml_dir), "target": "misa", "out": str(out_file)},
+        )
+    )
+    assert res_ef_exists["code"] == "E_PATH_DENIED"
+    assert res_ef_exists["reason_code"] == "target_exists"
+
+    # Non-shadow reconcile_cnb_payroll exercises optional-hash fallback cleanly
+    res_cnb_nos = _call_json(
+        await srv_rw.call_tool(
+            "reconcile_cnb_payroll",
+            {"payroll": str(cnb_dir / "payroll.xlsx"), "period": "2026-08"},
+        )
+    )
+    assert res_cnb_nos["summary"]["period"] == "2026-08"
+
     out_dir = root / "exp_dir_mcp"
     res_ed = _call_json(
         await srv_rw.call_tool(
@@ -906,3 +925,102 @@ def test_ui_job_protocol_controller_and_tk_app_m12b(tmp_path: Path) -> None:
         assert any(isinstance(e, UiResultEvent) and e.result.ok for e in events2)
     finally:
         root.destroy()
+
+
+@pytest.mark.unit
+def test_commit_staging_file_no_overwrite_and_error_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify `commit_staging_file` refuses existing targets and handles race/OS errors."""
+    import os
+    import shutil
+
+    from vn_invoice_mcp.mcp_server import sandbox as sandbox_mod
+    from vn_invoice_mcp.mcp_server.errors import McpErrorCode, McpToolError
+    from vn_invoice_mcp.mcp_server.sandbox import commit_staging_file, make_staging_dir
+
+    # 1. Existing target is never overwritten (lexists guard)
+    existing = tmp_path / "already.xlsx"
+    existing.write_bytes(b"original-bytes")
+    staging1 = make_staging_dir(existing)
+    staged1 = staging1 / "already.xlsx"
+    staged1.write_bytes(b"new-bytes")
+    with pytest.raises(McpToolError) as exc_info:
+        commit_staging_file(staged1, existing, staging1)
+    assert exc_info.value.code == McpErrorCode.E_PATH_DENIED
+    assert exc_info.value.reason_code == "target_exists"
+    assert existing.read_bytes() == b"original-bytes"
+    staged1.unlink()
+    staging1.rmdir()
+
+    # 2. Clean atomic commit succeeds on native OS and removes staging dir
+    clean_target = tmp_path / "fresh.xlsx"
+    staging2 = make_staging_dir(clean_target)
+    staged2 = staging2 / "fresh.xlsx"
+    staged2.write_bytes(b"fresh-bytes")
+    committed = commit_staging_file(staged2, clean_target, staging2)
+    assert committed == clean_target
+    assert clean_target.read_bytes() == b"fresh-bytes"
+    assert not staging2.exists()
+
+    # 3. POSIX hardlink-unlink branch succeeds cleanly without overwriting
+    posix_target = tmp_path / "posix_fresh.xlsx"
+    staging_p = make_staging_dir(posix_target)
+    staged_p = staging_p / "posix_fresh.xlsx"
+    staged_p.write_bytes(b"posix-bytes")
+
+    def _fake_link(src: Path, dst: Path) -> None:
+        if os.path.lexists(dst):
+            raise FileExistsError(str(dst))
+        shutil.copyfile(src, dst)
+
+    monkeypatch.setattr(sandbox_mod, "_USE_POSIX_HARDLINK", True)
+    monkeypatch.setattr(os, "link", _fake_link)
+    assert commit_staging_file(staged_p, posix_target, staging_p) == posix_target
+    assert posix_target.read_bytes() == b"posix-bytes"
+    assert not staging_p.exists()
+
+    # 3b. Windows rename branch also succeeds cleanly (covers both branches on Linux & Windows)
+    win_target = tmp_path / "win_fresh.xlsx"
+    staging_w = make_staging_dir(win_target)
+    staged_w = staging_w / "win_fresh.xlsx"
+    staged_w.write_bytes(b"win-bytes")
+    monkeypatch.setattr(sandbox_mod, "_USE_POSIX_HARDLINK", False)
+    assert commit_staging_file(staged_w, win_target, staging_w) == win_target
+    assert win_target.read_bytes() == b"win-bytes"
+    assert not staging_w.exists()
+    monkeypatch.setattr(sandbox_mod, "_USE_POSIX_HARDLINK", True)
+
+    # 4. Race FileExistsError during commit -> E_PATH_DENIED (target_exists)
+    race_target = tmp_path / "race.xlsx"
+    staging3 = make_staging_dir(race_target)
+    staged3 = staging3 / "race.xlsx"
+    staged3.write_bytes(b"race-bytes")
+
+    def _raise_exists(_src: object, _dst: object) -> None:
+        raise FileExistsError("race")
+
+    monkeypatch.setattr(os, "link", _raise_exists)
+    with pytest.raises(McpToolError) as exc_race:
+        commit_staging_file(staged3, race_target, staging3)
+    assert exc_race.value.code == McpErrorCode.E_PATH_DENIED
+    assert exc_race.value.reason_code == "target_exists"
+    staged3.unlink()
+    staging3.rmdir()
+
+    # 5. Generic OSError during commit -> E_INTERNAL (staging_commit_failed)
+    err_target = tmp_path / "err.xlsx"
+    staging4 = make_staging_dir(err_target)
+    staged4 = staging4 / "err.xlsx"
+    staged4.write_bytes(b"err-bytes")
+
+    def _raise_oserr(_src: object, _dst: object) -> None:
+        raise OSError("disk error")
+
+    monkeypatch.setattr(os, "link", _raise_oserr)
+    with pytest.raises(McpToolError) as exc_os:
+        commit_staging_file(staged4, err_target, staging4)
+    assert exc_os.value.code == McpErrorCode.E_INTERNAL
+    assert exc_os.value.reason_code == "staging_commit_failed"
+    staged4.unlink()
+    staging4.rmdir()

@@ -92,12 +92,12 @@ def _build_payment_lookup(
 def _invoice_tax_group(inv: Invoice) -> str:
     if inv.tax_breakdown:
         code, _, _ = map_tax_rate_code(inv.tax_breakdown[0].rate_raw, inv.tax_breakdown[0].rate)
-        return code or "UNKNOWN"
+        return sanitize_spreadsheet_cell(code or "UNKNOWN")
     if inv.lines:
         code, _, _ = map_tax_rate_code(
             inv.lines[0].tax_rate_raw, inv.lines[0].tax_rate, inv.lines[0].tax_category
         )
-        return code or "UNKNOWN"
+        return sanitize_spreadsheet_cell(code or "UNKNOWN")
     return "KCT"
 
 
@@ -350,12 +350,12 @@ def export_vat_schedule_xlsx(
     row_ptr = 6
     for tg in tax_groups:
         ws_sum.cell(row=row_ptr, column=1, value=tg).number_format = "@"
-        ws_sum.cell(row=row_ptr, column=2, value=f'=COUNTIF({lst_q}!G2:G100000,"{tg}")')
+        ws_sum.cell(row=row_ptr, column=2, value=f"=COUNTIF({lst_q}!G2:G100000,A{row_ptr})")
         c_b = ws_sum.cell(
-            row=row_ptr, column=3, value=f'=SUMIF({lst_q}!G2:G100000,"{tg}",{lst_q}!H2:H100000)'
+            row=row_ptr, column=3, value=f"=SUMIF({lst_q}!G2:G100000,A{row_ptr},{lst_q}!H2:H100000)"
         )
         c_t = ws_sum.cell(
-            row=row_ptr, column=4, value=f'=SUMIF({lst_q}!G2:G100000,"{tg}",{lst_q}!I2:I100000)'
+            row=row_ptr, column=4, value=f"=SUMIF({lst_q}!G2:G100000,A{row_ptr},{lst_q}!I2:I100000)"
         )
         c_b.number_format = _MONEY_FMT
         c_t.number_format = _MONEY_FMT

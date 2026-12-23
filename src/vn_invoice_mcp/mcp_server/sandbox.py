@@ -424,6 +424,32 @@ def commit_staging_dir(staging_dir: Path, target_dir: Path) -> Path:
     return target_dir
 
 
+_USE_POSIX_HARDLINK: bool = os.name != "nt"
+
+
+def commit_staging_file(staged_file: Path, target_file: Path, staging_dir: Path) -> Path:
+    """Finalize a single staged output file atomically without overwriting `target_file`.
+
+    On POSIX, `os.link` + `unlink` fails atomically with `FileExistsError` if `target_file`
+    already exists. On Windows (`os.name == "nt"`), `os.rename` never overwrites an existing
+    target and fails atomically with `FileExistsError`. Removes `staging_dir` once committed.
+    """
+    if os.path.lexists(target_file) or is_reparse_or_symlink(target_file):
+        raise McpToolError(McpErrorCode.E_PATH_DENIED, reason_code="target_exists")
+    try:
+        if _USE_POSIX_HARDLINK:
+            os.link(staged_file, target_file)
+            staged_file.unlink()
+        else:
+            os.rename(staged_file, target_file)
+    except FileExistsError as exc:
+        raise McpToolError(McpErrorCode.E_PATH_DENIED, reason_code="target_exists") from exc
+    except OSError as exc:
+        raise McpToolError(McpErrorCode.E_INTERNAL, reason_code="staging_commit_failed") from exc
+    staging_dir.rmdir()
+    return target_file
+
+
 def _is_zip_entry_symlink(info: zipfile.ZipInfo) -> bool:
     mode = info.external_attr >> 16
     return stat.S_ISLNK(mode)
